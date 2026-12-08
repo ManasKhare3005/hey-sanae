@@ -31,6 +31,16 @@ RUNS_CODE = {".exe", ".bat", ".cmd", ".com", ".ps1", ".psm1", ".vbs", ".vbe", ".
              ".scf", ".inf", ".appref-ms", ".application", ".settingcontent-ms", ".library-ms", ".search-ms",
              ".appx", ".msix", ".appinstaller", ".gadget", ".diagcab", ".chm", ".iso", ".img", ".vhd", ".vhdx"}
 
+
+def hidden(path: Path) -> bool:
+    """Dot-files and files marked hidden in Windows: hidden on purpose, so she doesn't list them."""
+    if path.name.startswith("."):
+        return True
+    try:
+        return bool(getattr(os.stat(path), "st_file_attributes", 0) & 0x6)    # HIDDEN | SYSTEM
+    except OSError:
+        return True
+
 def _press(key: str, times: int = 1):
     if not IS_WINDOWS:
         raise RuntimeError("Only supported on Windows")
@@ -337,9 +347,9 @@ def register(reg: ToolRegistry):
             if not folder.is_dir():
                 continue
             for root, dirs, files in os.walk(folder):
-                dirs[:] = [d for d in dirs if not d.startswith(".") and d not in ("node_modules", "venv", ".git")]
+                dirs[:] = [d for d in dirs if not hidden(Path(root) / d) and d not in ("node_modules", "venv", ".git")]
                 for fn in files:
-                    if q in fn.lower():
+                    if q in fn.lower() and not hidden(Path(root) / fn):
                         hits.append(Path(root) / fn)
                 if len(hits) >= 25:
                     break

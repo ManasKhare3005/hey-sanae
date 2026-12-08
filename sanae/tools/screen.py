@@ -118,6 +118,9 @@ def register(reg: ToolRegistry):
             image = None                                          # nothing is kept
         if not text:
             return "I couldn't find any text in that window."
+        from ..secrets_guard import redact
+
+        text = redact(text)
         if len(text) > MAX_CHARS:
             text = text[:MAX_CHARS].rsplit("\n", 1)[0] + "\n…"
         return ForLLM(f"Text read from the user's screen by OCR (window: {title}). OCR can add or misread a letter, "
