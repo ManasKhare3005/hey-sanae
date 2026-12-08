@@ -200,6 +200,9 @@ def setup_logging(cfg, verbose: bool):
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
         handlers=handlers,
     )
+    from .secrets_guard import install_log_filter
+
+    install_log_filter()                  # what she heard is logged: never a password or PIN in it
 
 
 def build(cfg, confirm, on_event, bus=None, approvals=None):
