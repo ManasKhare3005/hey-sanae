@@ -195,6 +195,13 @@ def register(reg: ToolRegistry):
         proj, why = pick(project)
         if proj is None:
             return why
+        # Claude Code edits files and runs the project's tests (code it just wrote) on this laptop:
+        # a request the model passes on (it may come from a web page or an email she read) is read
+        # back and needs a yes. (The phone's "Change Sanae" screen is typed by you: no question there.)
+        ask = getattr(ctx, "confirm", None)
+        if ask is None or not ask(f"Ask Claude Code to change {proj.name}: \"{request.strip()[:160]}\"? "
+                                  "It will edit files and run the tests."):
+            return "Okay, I didn't ask Claude."
         try:
             job = dev.submit(request, proj.name, proj.path)
         except (RuntimeError, ValueError) as exc:
@@ -239,7 +246,13 @@ def register(reg: ToolRegistry):
         dev, job, why = waiting(project)
         if job is None:
             return why
-        if not job.tests_ok and not ctx.confirm(f"The tests failed for this change. Merge it into {job.project} anyway?"):
+        files = list(getattr(job, "files", []) or [])
+        shown = ", ".join(files[:3]) + (f" and {len(files) - 3} more" if len(files) > 3 else "")
+        what = f"{len(files)} file{'s' if len(files) != 1 else ''} ({shown})" if files else "its changes"
+        restart = " I'd restart with the new code." if job.is_sanae else ""
+        question = (f"The tests failed for this change. Merge it into {job.project} anyway? It changes {what}."
+                    if not job.tests_ok else f"Merge Claude's change into {job.project}? It changes {what}.{restart}")
+        if not ctx.confirm(question):                 # always asked: a merge into main is hard to take back
             return "Okay, I left it waiting."
         try:
             dev.approve(job.id)

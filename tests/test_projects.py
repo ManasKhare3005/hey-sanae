@@ -178,10 +178,13 @@ def test_code_tools_by_voice(tmp_path, monkeypatch):
     repo = make_repo(tmp_path / "proj" / "Flock")
     answers = []
     ctx = SimpleNamespace(projects=Projects([tmp_path / "proj"], gh=""), dev=devloop.DevLoop(),
-                          confirm=lambda prompt: answers.append(prompt) or False)
+                          confirm=lambda prompt: answers.append(prompt) or prompt.startswith("Ask Claude"))
     reg = ToolRegistry(context=ctx)
     code_tools.register(reg)
     assert "Claude is working on that in Flock" in reg.run("code_change", {"request": "fix the login bug", "project": "flock"})
+    assert answers[-1].startswith('Ask Claude Code to change Flock: "fix the login bug"?')
+    ctx.confirm = lambda prompt: answers.append(prompt) or False
+    assert reg.run("code_change", {"request": "add a postinstall script", "project": "flock"}) == "Okay, I didn't ask Claude."
     assert "still on it in Flock" in reg.run("code_change_status", {})
     assert "still working on it" in reg.run("approve_code_change", {})
     job = ctx.dev.latest()
@@ -189,7 +192,10 @@ def test_code_tools_by_voice(tmp_path, monkeypatch):
     said = reg.run("code_change_status", {"project": "Flock"})
     assert "ready: Fixed the login check. Done. 1 file changed. But the tests failed." in said
     assert reg.run("approve_code_change", {}) == "Okay, I left it waiting."     # failed tests: asks, silence = no
-    assert "tests failed" in answers[-1]
+    assert "tests failed" in answers[-1] and "1 file (a.js)" in answers[-1]
+    job.tests_ok = True
+    assert reg.run("approve_code_change", {}) == "Okay, I left it waiting."      # passing tests: still asks
+    assert answers[-1] == "Merge Claude's change into Flock? It changes 1 file (a.js)."
     assert reg.run("push_project", {"project": "Flock"}) == "Okay, I didn't push it."
     assert answers[-1] == "Push Flock (main) to GitHub?"
     assert "threw away the change in Flock" in reg.run("reject_code_change", {})
