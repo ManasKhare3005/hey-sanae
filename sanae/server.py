@@ -689,7 +689,10 @@ def create_app(rt: Runtime) -> FastAPI:
         body = await request.body()
         if not body or len(body) > 50 * 2**20:
             raise HTTPException(400, "send the file (up to 50 MB)")
-        folder = d.library.folders[0] / safe_name(course) if course.strip() else d.library.folders[0]
+        root = d.library.folders[0]
+        folder = root / safe_name(course) if course.strip() else root
+        if not folder.resolve().is_relative_to(root.resolve()):      # belt and braces: never outside the library
+            raise HTTPException(400, "that course name isn't allowed")
         folder.mkdir(parents=True, exist_ok=True)
         stem = safe_name(Path(name).stem)
         target, n = folder / f"{stem}{ext}", 2
@@ -701,7 +704,7 @@ def create_app(rt: Runtime) -> FastAPI:
         if summarize:
             course_name = d.library._course_of(target, d.library.folders[0])
             queued, _ = await run_in_threadpool(d.enqueue, [(target, course_name)])
-        return {"saved": str(target), "name": target.name, "summarizing": bool(queued)}
+        return {"saved": target.name, "name": target.name, "summarizing": bool(queued)}   # no laptop paths to the phone
 
     @app.post("/api/notes/{note_id}/open")
     def notes_open(note_id: int, request: Request):

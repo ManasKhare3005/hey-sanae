@@ -2461,7 +2461,8 @@ def test_api_adds_a_document_and_writes_its_notes(tmp_path):
     assert client.post("/api/documents/upload?name=notes.exe", content=b"x").status_code == 400
     r = client.post("/api/documents/upload?name=Week 2.txt&course=CS 103",
                     content=b"Ontologies describe classes and properties. Homework 2 is due October 9 at 5 PM.").json()
-    assert r["name"] == "Week 2.txt" and r["summarizing"] and Path(r["saved"]).parent.name == "CS 103"
+    assert r["name"] == "Week 2.txt" and r["summarizing"] and (tmp_path / "Course" / "CS 103" / "Week 2.txt").exists()
+    assert r["saved"] == "Week 2.txt"                                     # no laptop paths to the phone
     assert finished.wait(10)
     files = client.get("/api/documents").json()["files"]
     assert [(f["name"], f["course"], f["done"]) for f in files] == [("Week 2.txt", "CS 103", True)]
@@ -2469,6 +2470,10 @@ def test_api_adds_a_document_and_writes_its_notes(tmp_path):
     assert note["kind"] == "document" and "Ontologies" in note["transcript_md"] and "Homework 2" in note["notes_md"]
     assert client.post("/api/documents/summarize", json={"paths": [files[0]["path"]]}).json()["skipped"] == ["Week 2.txt"]
     assert client.post("/api/documents/summarize", json={"combine": True}).json()["combined"] == ""   # one file: nothing to combine
+    for climb in ("..", "../..", "..\\..", " .. "):                      # ?course=.. stays inside the course library
+        out = client.post(f"/api/documents/upload?name=x.txt&course={climb}&summarize=false", content=b"hi")
+        assert out.status_code == 200
+    assert not (tmp_path / "x.txt").exists() and (tmp_path / "Course" / "Notes" / "x.txt").exists()
 
 
 # ---------- change Sanae from the phone (devloop.py) ----------
