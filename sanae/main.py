@@ -202,7 +202,9 @@ def setup_logging(cfg, verbose: bool):
 
 def build(cfg, confirm, on_event, bus=None, approvals=None):
     vis = cfg.get("vision", {}) or {}
-    layers = {cfg.llm.fast_model: cfg.llm.get("fast_model_gpu_layers"), vis.get("model"): vis.get("gpu_layers")}
+    layers = {cfg.llm.planner_model: cfg.llm.get("planner_model_gpu_layers"),
+              cfg.llm.fast_model: cfg.llm.get("fast_model_gpu_layers"), vis.get("model"): vis.get("gpu_layers")}
+    need = {cfg.llm.planner_model: cfg.llm.get("planner_tight_free_mb")}
     llm = OllamaClient(cfg.llm.host, cfg.llm.keep_alive, cfg.llm.temperature,
                        cfg.llm.get("think", False), cfg.llm.request_timeout_s,
                        num_ctx=cfg.llm.get("num_ctx"), num_predict=cfg.llm.get("num_predict"),
@@ -210,7 +212,8 @@ def build(cfg, confirm, on_event, bus=None, approvals=None):
                        stream_deadline_s=float(cfg.llm.get("stream_deadline_s", 120)),
                        vram_free=nvidia_free_mb if cfg.llm.get("tight_free_mb") else None,
                        tight_free_mb=int(cfg.llm.get("tight_free_mb") or 0),
-                       tight_num_ctx=int(cfg.llm.get("tight_num_ctx", 2048)))
+                       tight_num_ctx=int(cfg.llm.get("tight_num_ctx", 2048)),
+                       tight_free={m: int(n) for m, n in need.items() if m and n})
     local_llm = llm
     from .claudemind import make_mind
 

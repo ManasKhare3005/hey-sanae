@@ -73,7 +73,8 @@ class OllamaClient:
                  think: bool = False, timeout: float = 180, num_ctx: int | None = None,
                  num_predict: int | None = None, gpu_layers: dict[str, int] | None = None,
                  stream_deadline_s: float = 120, vram_free: Callable[[], int | None] | None = None,
-                 tight_free_mb: int = 2800, tight_num_ctx: int = 2048):
+                 tight_free_mb: int = 2800, tight_num_ctx: int = 2048,
+                 tight_free: dict[str, int] | None = None):
         self.host = host.rstrip("/")
         self.stream_deadline_s = stream_deadline_s   # the whole streamed reply, start to finish
         self.keep_alive = keep_alive
@@ -88,6 +89,7 @@ class OllamaClient:
         # VRAM too short for a forced model (a game, a crowded GPU): see _prepare. None = never check.
         self.vram_free = vram_free
         self.tight_free_mb = tight_free_mb
+        self.tight_free = dict(tight_free or {})   # model -> MB it needs free, if not tight_free_mb
         self.tight_num_ctx = tight_num_ctx
         self._tight: set[str] = set()            # models to load the gentle way for now
         self._slow: dict[str, int] = {}          # model -> slow prompts in a row
@@ -101,6 +103,9 @@ class OllamaClient:
         except (requests.RequestException, ValueError, AttributeError):
             return None
 
+    def _need_mb(self, model: str) -> int:
+        return int(self.tight_free.get(model, self.tight_free_mb))
+
     def _prepare(self, model: str):
         """Just before a model is used: if it has to be loaded and VRAM is short right now, load it with
         Ollama's own split and a smaller context instead of forcing it all on the GPU, which spills
@@ -112,7 +117,9 @@ class OllamaClient:
         if loaded is None or model in loaded:
             return
         free = self.vram_free()
-        tight = free is not None and free < self.tight_free_mb
+        if free is not None:
+            free += sum(loaded.values())       # Ollama puts its other idle models away to make room
+        tight = free is not None and free < self._need_mb(model)
         if tight and model not in self._tight:
             log.info("VRAM is tight (%d MB free): loading %s without forcing it onto the GPU", free, model)
         elif not tight and model in self._tight:
@@ -140,8 +147,8 @@ class OllamaClient:
         self._reloaded[model] = time.monotonic()
         if self.vram_free is not None and model in self.gpu_layers:
             free = self.vram_free()
-            own = (self._loaded() or {}).get(model, 0)
-            if free is not None and free + own < self.tight_free_mb:
+            own = sum((self._loaded() or {}).values())   # its own VRAM and its idle neighbours'
+            if free is not None and free + own < self._need_mb(model):
                 log.info("%s reads prompts at %.0f tok/s and only %d MB of VRAM would be free for it; loading it "
                          "without forcing it onto the GPU", model, rate, free + own)
                 self._tight.add(model)

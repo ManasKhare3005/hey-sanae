@@ -297,6 +297,25 @@ def test_tight_vram_loads_gently_and_comes_back_when_free(monkeypatch):
     assert fake.sent[2]["num_gpu"] == 99 and fake.sent[2]["num_ctx"] == 4096
 
 
+def test_each_model_has_its_own_vram_need_and_idle_models_count_as_free(monkeypatch):
+    from sanae.llm import OllamaClient
+
+    fake = _FakeOllama(monkeypatch, {"fast": 3100 * 2**20})       # the fast model sits in VRAM
+    free = {"mb": 4000}
+    client = OllamaClient("http://x", num_ctx=8192, gpu_layers={"fast": 99, "big": 99},
+                          vram_free=lambda: free["mb"], tight_free_mb=3400, tight_free={"big": 5700})
+    client.chat("big", [])                 # 4000 free + 3100 Ollama can put away >= 5700
+    assert fake.sent[0]["num_gpu"] == 99 and fake.sent[0]["num_ctx"] == 8192
+
+    fake2 = _FakeOllama(monkeypatch)       # a game holds the rest: 4000 < 5700 for the big model...
+    client.unload("big")
+    client.chat("big", [])
+    assert "num_gpu" not in fake2.sent[0] and "big" in client._tight
+    client.unload("fast")
+    client.chat("fast", [])                # ...but 4000 is plenty for the fast one
+    assert fake2.sent[1]["num_gpu"] == 99 and "fast" not in client._tight
+
+
 def test_slow_prompts_with_crowded_vram_do_not_reload_loop(monkeypatch):
     import time
 

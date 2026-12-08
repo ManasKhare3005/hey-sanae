@@ -12,12 +12,16 @@ llm:
   # Must be the -instruct tag: plain qwen3:4b is now the Thinking-2507 build, which
   # always reasons (hundreds of hidden tokens per reply, even with think: false).
   fast_model: qwen3:4b-instruct
-  # Bigger model loaded only when a request needs real planning/reasoning
+  # Bigger model loaded only when a request needs real planning/reasoning (think_harder). Tried as
+  # the everyday model on 2026-12-07 (RTX 5070): 45% right tool vs 56% for the 4b, and slower, so
+  # it stays the planner, now fully on the GPU (~5.2 GB at 8k context, ~55 tok/s).
   planner_model: qwen3:8b
+  planner_model_gpu_layers: 99
+  planner_tight_free_mb: 5700   # VRAM it needs free (Ollama's own idle models count as free)
   # How long Ollama keeps a model in VRAM after the last request
   keep_alive: 15m
   temperature: 0.3
-  # Qwen3 "thinking" mode is slow on a 4GB GPU; keep it off for snappy replies
+  # Qwen3 "thinking" mode adds hundreds of hidden tokens per reply; keep it off for snappy replies
   think: false
   request_timeout_s: 180
   # Limit for a whole streamed reply, start to finish (request_timeout_s only limits each read,
@@ -26,12 +30,12 @@ llm:
   # Less free VRAM than this when the fast model has to load (a game, a crowded GPU): don't force
   # it onto the GPU and use the smaller context, instead of spilling into shared memory and
   # reloading over and over. 0 = always force.
-  tight_free_mb: 2800
+  tight_free_mb: 3400          # the fast model at 8k context is ~3.1 GB
   tight_num_ctx: 2048
-  # Context window in tokens. Prompt + tools is ~1.3k; 4096 leaves room for history
-  # while keeping the 4b model fully on a 4 GB GPU (also set OLLAMA_FLASH_ATTENTION=1
-  # and OLLAMA_KV_CACHE_TYPE=q8_0 for Ollama; setup.ps1 does this)
-  num_ctx: 4096
+  # Context window in tokens. System prompt + tools is ~2.5-3k. 8192 on the 8 GB RTX 5070 (was 4096
+  # on the 4 GB 3050): +0.4 GB VRAM, same speed (also set OLLAMA_FLASH_ATTENTION=1 and
+  # OLLAMA_KV_CACHE_TYPE=q8_0 for Ollama; setup.ps1 does this)
+  num_ctx: 8192
   # Sanae tokens per reply; spoken answers are short, this stops runaway output
   num_predict: 256
   # Force all of the fast model's layers onto the GPU. Ollama's own estimate leaves ~1 GB
