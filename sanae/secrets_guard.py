@@ -17,11 +17,11 @@ import re
 
 MARK = "[secret]"
 
-_KEY = (r"(?:pass\s?words?|passcodes?|passphrases?|pins?(?:\s?(?:code|number))?|otp|one[- ]time\s(?:code|password)|"
+_KEY = (r"\b(?:pass\s?words?|passcodes?|passphrases?|pins?(?:\s?(?:code|number))?|otp|one[- ]time\s(?:code|password)|"
         r"(?:verification|2fa|security|locker|door|gate|alarm|garage|lock|safe|access|entry|phone|unlock)\s?codes?|cvv|cvc|ssn|social\ssecurity(?:\snumber)?|"
         r"account\s(?:number|no\.?|#)|acct\s?(?:number|no\.?|#)?|routing\snumber|card\snumber|iban|"
         r"api\skey|secret\skey|access\skey|private\skey|auth\s?token|seed\sphrase|recovery\s(?:code|phrase)s?|"
-        r"login|log-in|credentials?)")
+        r"login|log-in|credentials?)\b")
 # "<key> ... is/was/=/: <value>"  and  "<key> <digits>"
 _KEYED = re.compile(
     _KEY + r"""(?P<glue>[^.\n?!]{0,40}?\b(?:is|was|are|=|:|to|it's|its)\s*[:=]?\s*|'s\s+|\s*[:=#]\s*)"""
@@ -33,7 +33,7 @@ _KEYED = re.compile(
 _DIGITS = re.compile(_KEY + r"(?P<glue>\s+)(?P<q>)(?P<value>(?!\[)\d[\d\- ]{2,}\d)\b", re.I)
 _QUOTED = re.compile(_KEY + r"""(?P<glue>[^.\n?!"“]{0,40}?)(?P<q>["“])(?P<value>[^"”\n]{3,60})["”]""", re.I)
 # .env / config style: API_KEY=..., "client_secret": "...", DB_PASSWORD: ...
-_ENV = re.compile(r"""(?P<key>\b(?:[\w.-]*[_.-])?(?:key|token|secret|passw(?:or)?d|pwd|pass|credential)s?\b["']?\s*[=:]\s*)"""
+_ENV = re.compile(r"""(?P<key>\b(?:[\w.-]*[_.-]key|(?:[\w.-]*[_.-])?(?:token|secret|passw(?:or)?d|pwd|pass|credential))s?\b["']?\s*[=:]\s*)"""
                   r"""(?P<q>["']?)(?P<value>(?!\[secret\])[^\s"',;]{6,})""", re.I)
 _SSN = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
 _CARD = re.compile(r"\b(?:\d[ -]?){12,18}\d\b")
