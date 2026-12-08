@@ -177,6 +177,9 @@ class SpeechToText:
         # A hint about the vocabulary to expect (commands, app/site names). Measured: word
         # errors on quiet speech 23.8% -> 19.3%, no change on clear speech, no invented text
         self.prompt = prompt or None
+        # () -> the chat going on right now ("" if none): added to the prompt so Whisper hears words
+        # that fit it (main sets this to Conversation.lately)
+        self.context = None
         if fast_model_dir:
             try:
                 self.fast = Moonshine(fast_model_dir)
@@ -226,14 +229,27 @@ class SpeechToText:
         )
         return " ".join(s.text.strip() for s in segments).strip()
 
+    def prompt_now(self) -> str | None:
+        """The command vocabulary + the conversation's last exchange. Whisper keeps the END of a long
+        prompt, so the chat goes last and is capped."""
+        extra = ""
+        if getattr(self, "context", None) is not None:
+            try:
+                extra = (self.context() or "").strip()
+            except Exception:
+                extra = ""
+        if not extra:
+            return getattr(self, "prompt", None)
+        return f"{getattr(self, 'prompt', None) or ''} {extra[-400:]}".strip()
+
     def transcribe(self, audio: np.ndarray) -> str:
         start = time.perf_counter()
         snr = snr_db(audio)
         engine, text = "whisper", ""
-        if self.fast is not None and snr >= self.fast_min_snr_db:
-            engine, text = "moonshine", self.fast.transcribe(audio)
+        if self.fast is not None and snr >= self.fast_min_snr_db and self.prompt_now() == getattr(self, "prompt", None):
+            engine, text = "moonshine", self.fast.transcribe(audio)       # (not mid-chat: it can't take the hint)
         if not text:
-            engine, text = "whisper", self.whisper(audio)
+            engine, text = "whisper", self.whisper(audio, self.prompt_now())
         if engine == "whisper":
             engine += f" {getattr(self, 'last_device', 'cpu')}"
         log.info("heard (%s, %.1f dB, %.2fs): %r", engine, snr, time.perf_counter() - start, text)

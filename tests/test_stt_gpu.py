@@ -79,3 +79,24 @@ def test_release_gpu_is_safe_without_a_gpu():
     s.warm()
     s.release_gpu()
     assert s.whisper(np.zeros(16000, np.float32)) == "cpu words"
+
+
+def test_whisper_hears_with_the_chat_going_on():
+    from sanae.conversation import Conversation
+
+    t = [1000.0]
+    conv = Conversation(clock=lambda: t[0])
+    assert conv.lately() == ""
+    conv.add([{"role": "user", "content": "[Mon 9:00 PM] I want a dog"},
+              {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "x", "arguments": {}}}]},
+              {"role": "assistant", "content": "[happy] Ooh! Husky or golden retriever? (be playful)"}])
+    assert conv.lately() == "I want a dog Ooh! Husky or golden retriever?"
+    t[0] += 301
+    assert conv.lately() == ""                                  # the chat is over: just the command words
+
+    stt = stt_with(None)
+    stt.prompt = "Voice commands: open YouTube."
+    stt.context = lambda: "Ooh! Husky or golden retriever?"
+    assert stt.prompt_now() == "Voice commands: open YouTube. Ooh! Husky or golden retriever?"
+    stt.context = lambda: 1 / 0
+    assert stt.prompt_now() == "Voice commands: open YouTube."
