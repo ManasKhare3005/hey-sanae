@@ -19,18 +19,6 @@ def register(reg: ToolRegistry):
         def league_games(games: int = 1):
             return history.spoken(max(1, min(int(games or 1), 20)))
 
-    matches = getattr(ctx, "valorant_history", None) if ctx else None
-    if matches is not None:
-        @reg.tool(
-            "How the user's recent Valorant matches went (score, map, result, rank), from the matches you kept "
-            "score of: 'how did my last game go?', 'how have I been doing in valorant?', 'what's my rank?'.",
-            params={"games": {"type": "integer", "description": "How many recent matches; 1 if they said 'last game'"}},
-            required=[],
-            direct=True,
-        )
-        def valorant_games(games: int = 1):
-            return matches.spoken(max(1, min(int(games or 1), 20)))
-
     def buddy():
         return getattr(ctx, "study", None)
 

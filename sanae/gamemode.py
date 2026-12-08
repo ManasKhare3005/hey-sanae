@@ -1,4 +1,4 @@
-"""Game mode on its own: when a game starts (Valorant by default), she gets out of the way.
+"""Game mode on its own: when a game starts, she gets out of the way.
 
   - game starts -> the language models are unloaded (the GPU is the game's), she stays quiet
     (no small talk, no learning, the avatar closes), one short "have fun" line first
@@ -20,8 +20,8 @@ from typing import Callable, Iterable
 log = logging.getLogger(__name__)
 
 # The game itself, not its launcher: the Riot Client being open isn't a game
-DEFAULT_GAMES = ["VALORANT-Win64-Shipping.exe"]
-NAMES = {"valorant-win64-shipping": "Valorant", "league of legends": "League"}
+DEFAULT_GAMES: list[str] = []
+NAMES = {"league of legends": "League"}
 START_LINES = [
     "{game}? Have fun! I'll be quiet till you're done.",
     "Ooh, {game}. Go win one. I'll stay out of the way.",
