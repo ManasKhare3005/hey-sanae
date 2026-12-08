@@ -175,16 +175,65 @@ class KokoroTTS:
             if voice not in names:
                 raise ValueError(f"unknown Kokoro voice {voice!r}; try one of {', '.join(n for n in names if n[1] == 'f')}")
             sid = names.index(voice)
-        lexicon = d / "lexicon-us-en.txt"
-        kokoro = sherpa_onnx.OfflineTtsKokoroModelConfig(
-            model=str(model), voices=str(voices), tokens=str(d / "tokens.txt"), data_dir=str(d / "espeak-ng-data"),
-            lexicon=str(lexicon) if lexicon.exists() else "", lang="en-us" if lexicon.exists() else "")
-        cfg = sherpa_onnx.OfflineTtsConfig(model=sherpa_onnx.OfflineTtsModelConfig(
-            kokoro=kokoro, num_threads=threads, provider="cpu"), max_num_sentences=1)
-        self.tts = sherpa_onnx.OfflineTts(cfg)
+        self.sherpa, self.threads = sherpa_onnx, threads
+        self.model, self.voices, self.dir = model, voices, d
+        self.lexicon = d / "lexicon-us-en.txt"
+        # v1.0 reads words only through its lexicon and silently SKIPS the rest ("CSE 579" -> nothing):
+        # numbers etc. are turned into words (speakable.py), and names it lacks get phonemes from
+        # espeak in data/kokoro-lexicon-extra.txt, loaded as a second lexicon.
+        from .speakable import ExtraLexicon, kokoro_tokens, lexicon_words
+
+        self.known = lexicon_words(self.lexicon) if self.lexicon.exists() else None
+        self.extra = None
+        plain = {}
+        if self.known is not None:
+            self.extra = ExtraLexicon(resolve_path("data/kokoro-lexicon-extra.txt"),
+                                      kokoro_tokens(d / "tokens.txt"), self.known)
+        for word, sound in (spellings or {}).items():
+            m = re.fullmatch(r"\s*\[\[(.+)\]\]\s*", str(sound))
+            if m and self.extra is not None:
+                self.extra.add(word, m.group(1))          # Piper phonemes -> a lexicon entry
+            elif not m:
+                plain[word] = sound
+        self._lock = threading.Lock()
+        self._rebuilding = False
+        self.tts = self._build()
+        self._warned: set[str] = set()
         self.sid, self.speed = sid, speed
-        self.spellings, self.soft = spellings or {}, soft
+        self.spellings, self.soft = plain, soft
         self.name = voice if isinstance(voice, str) else "+".join(voice)
+
+    def _build(self):
+        sherpa_onnx = self.sherpa
+        lex = str(self.lexicon) if self.lexicon.exists() else ""
+        if lex and self.extra is not None and self.extra.words:
+            lex += "," + str(self.extra.path)
+        kokoro = sherpa_onnx.OfflineTtsKokoroModelConfig(
+            model=str(self.model), voices=str(self.voices), tokens=str(self.dir / "tokens.txt"),
+            data_dir=str(self.dir / "espeak-ng-data"), lexicon=lex, lang="en-us" if lex else "")
+        cfg = sherpa_onnx.OfflineTtsConfig(model=sherpa_onnx.OfflineTtsModelConfig(
+            kokoro=kokoro, num_threads=self.threads, provider="cpu"), max_num_sentences=1)
+        return sherpa_onnx.OfflineTts(cfg)
+
+    def _rebuild(self):
+        try:
+            tts = self._build()
+            with self._lock:
+                self.tts = tts
+        except Exception as exc:
+            log.warning("Kokoro reload with new words failed: %s", exc)
+        finally:
+            self._rebuilding = False
+
+    def learn(self, words: list[str]) -> list[str]:
+        """Add words Kokoro can't say to the extra lexicon; reloads it in the background. -> added."""
+        if self.extra is None:
+            return []
+        added = [w for w in words if self.extra.add(w)]
+        if added and not self._rebuilding:
+            self._rebuilding = True
+            threading.Thread(target=self._rebuild, name="kokoro-lexicon", daemon=True).start()
+        return added
 
     @staticmethod
     def speakers(model) -> list[str]:
@@ -207,7 +256,21 @@ class KokoroTTS:
         return out, len(names) - 1
 
     def synthesize(self, text: str) -> tuple[np.ndarray, int]:
-        audio = self.tts.generate(respell(text, self.spellings), sid=self.sid, speed=self.speed)
+        from .speakable import speakable
+
+        known = self.known
+        if known is not None and self.extra is not None and self.extra.words:
+            known = known | self.extra.words.keys()
+        text, unknown = speakable(respell(text, self.spellings), known)
+        new = [w for w in unknown if w.lower() not in self._warned]
+        if new:
+            self._warned |= {w.lower() for w in new}
+            added = self.learn(new)
+            log.info("Kokoro didn't know %s%s", ", ".join(new),
+                     f" (learned {', '.join(added)} from espeak for next time)" if added else "")
+        with self._lock:
+            tts = self.tts
+        audio = tts.generate(text, sid=self.sid, speed=self.speed)
         samples, sr = np.asarray(audio.samples, dtype=np.float32), audio.sample_rate
         samples = trim_silence(samples, sr)
         if self.soft is not None:
