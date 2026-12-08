@@ -8,6 +8,7 @@ sentencepiece>=0.2
 onnxruntime>=1.17
 tokenizers>=0.19          # turn detector (sanae/turn.py)
 faster-whisper>=1.0.3
+av>=11,<19   # PyAV 19 dropped open(metadata_errors=), which faster-whisper 1.2 still passes
 piper-tts>=1.2.0
 pyttsx3>=2.90
 psutil>=5.9
