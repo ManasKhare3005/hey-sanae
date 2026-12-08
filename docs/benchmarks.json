@@ -1,0 +1,228 @@
+{
+  "machine": {
+    "cpu": "12th Gen Intel(R) Core(TM) i5-12450H",
+    "logical_cores": 12,
+    "ram_gb": 16,
+    "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU, 4096 MiB",
+    "os": "Windows 11",
+    "python": "3.12.8",
+    "date": "2026-11-01"
+  },
+  "voice": {
+    "engine": "Piper en_US-hfc_female medium, CPU",
+    "sentence_ms": {
+      "n": 12,
+      "median": 148.0,
+      "p95": 177.0,
+      "min": 116.0,
+      "max": 187.0
+    },
+    "realtime_factor": {
+      "n": 12,
+      "median": 0.058,
+      "p95": 0.063,
+      "min": 0.055,
+      "max": 0.064
+    }
+  },
+  "stt": {
+    "engine": "faster-whisper small.en int8, CPU, 6 threads",
+    "load_s": 3.7,
+    "seconds": {
+      "n": 12,
+      "median": 2.11,
+      "p95": 2.17,
+      "min": 2.04,
+      "max": 2.22
+    },
+    "realtime_factor": {
+      "n": 12,
+      "median": 0.81,
+      "p95": 1.05,
+      "min": 0.67,
+      "max": 1.16
+    },
+    "word_error_rate": 0.046,
+    "words": 109
+  },
+  "small_models": {
+    "tone_ms": {
+      "n": 20,
+      "median": 344.0,
+      "p95": 373.0,
+      "min": 325.0,
+      "max": 376.0
+    },
+    "turn_ms": {
+      "n": 50,
+      "median": 66.0,
+      "p95": 108.0,
+      "min": 32.0,
+      "max": 113.0
+    },
+    "embedding_ms": {
+      "n": 36,
+      "median": 5.0,
+      "p95": 7.0,
+      "min": 4.0,
+      "max": 8.0
+    }
+  },
+  "wake": {
+    "engine": "sherpa-onnx open-vocabulary keyword spotter, 4 staggered streams, CPU",
+    "voices": 6,
+    "calls": 72,
+    "detected_clean": 0.194,
+    "detected_noise_15db": 0.125,
+    "false_triggers": 0,
+    "negative_minutes": 6.5,
+    "negative_phrases": 20,
+    "frame_ms": {
+      "n": 2968,
+      "median": 1.24,
+      "p95": 26.72,
+      "min": 0.15,
+      "max": 56.19
+    },
+    "frame_length_ms": 80
+  },
+  "llm": {
+    "model": "qwen3:4b-instruct",
+    "load_s": 6.8,
+    "vram_before_mb": 1597,
+    "vram_after_mb": 3648,
+    "model_vram_mb": 2763,
+    "on_gpu": 1.0
+  },
+  "voice_to_voice": {
+    "requests": 20,
+    "whisper_s": {
+      "n": 20,
+      "median": 2.29,
+      "p95": 2.55,
+      "min": 2.02,
+      "max": 3.65
+    },
+    "model_to_first_sentence_s": {
+      "n": 20,
+      "median": 10.74,
+      "p95": 18.15,
+      "min": 1.52,
+      "max": 20.09
+    },
+    "voice_s": {
+      "n": 20,
+      "median": 0.44,
+      "p95": 0.74,
+      "min": 0.05,
+      "max": 0.75
+    },
+    "total_to_first_audio_s": {
+      "n": 20,
+      "median": 13.35,
+      "p95": 22.31,
+      "min": 3.77,
+      "max": 22.68
+    },
+    "full_reply_s": {
+      "n": 20,
+      "median": 11.14,
+      "p95": 18.15,
+      "min": 1.99,
+      "max": 20.74
+    },
+    "prompt_tok_s": {
+      "n": 28,
+      "median": 723.0,
+      "p95": 10839.0,
+      "min": 195.0,
+      "max": 11594.0
+    },
+    "write_tok_s": {
+      "n": 28,
+      "median": 41.0,
+      "p95": 46.0,
+      "min": 35.0,
+      "max": 47.0
+    }
+  },
+  "commands": {
+    "n": 104,
+    "tool_accuracy": 0.471,
+    "full_accuracy": 0.471,
+    "p50_s": 1.98,
+    "p95_s": 3.83,
+    "categories": {
+      "apps_and_system": {
+        "n": 14,
+        "tool": 5,
+        "full": 5
+      },
+      "web": {
+        "n": 12,
+        "tool": 2,
+        "full": 2
+      },
+      "memory": {
+        "n": 6,
+        "tool": 6,
+        "full": 6
+      },
+      "reminders": {
+        "n": 6,
+        "tool": 4,
+        "full": 4
+      },
+      "calendar": {
+        "n": 5,
+        "tool": 1,
+        "full": 1
+      },
+      "canvas_and_day": {
+        "n": 7,
+        "tool": 1,
+        "full": 1
+      },
+      "notes": {
+        "n": 6,
+        "tool": 3,
+        "full": 3
+      },
+      "course_material": {
+        "n": 8,
+        "tool": 4,
+        "full": 4
+      },
+      "phone": {
+        "n": 15,
+        "tool": 2,
+        "full": 2
+      },
+      "screen": {
+        "n": 3,
+        "tool": 3,
+        "full": 3
+      },
+      "files": {
+        "n": 2,
+        "tool": 2,
+        "full": 2
+      },
+      "mail": {
+        "n": 12,
+        "tool": 8,
+        "full": 8
+      },
+      "time": {
+        "n": 2,
+        "tool": 2,
+        "full": 2
+      },
+      "conversation": {
+        "n": 6,
+        "tool": 6,
+        "full": 6
+      }
+    }
+  }
+}
