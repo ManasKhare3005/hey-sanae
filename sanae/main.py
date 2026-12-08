@@ -403,6 +403,10 @@ def build(cfg, confirm, on_event, bus=None, approvals=None):
     ctx.agent = agent
     if ctx.mind is not None:
         ctx.mind.prewarm(agent._system()["content"])     # Claude Code starting up for the first turn
+        # Background work runs locally (brain.background) unless a game / training run has the GPU;
+        # calls with her persona prompt are her speaking and stay with Claude
+        ctx.mind.voice_prefix = agent._system()["content"][:200]
+        ctx.mind.background_ok = lambda: not ctx.models_asleep and not (ctx.gpu_guard is not None and ctx.gpu_guard.busy)
     conversation.start(busy=lambda: agent.busy or photo_coming(ctx))
     return ctx, llm, agent
 

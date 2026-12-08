@@ -312,6 +312,16 @@ class ClaudeMind:
         self.paused_until = 0.0
         self.last_error = ""
         self.last_route = ""
+        # Background work (no tools, not in her own voice: chat summaries, friend memory, diary, recipes...)
+        # on the laptop's own model instead of Claude: brain.background "local" | "claude".
+        self.background = str(cfg.get("background", "claude"))
+        self.background_model = str(cfg.get("background_model", "") or "")
+        self.background_keep_alive = cfg.get("background_keep_alive", "2m")
+        # main sets these: may the local model run now (no game / training on the GPU), and the start of
+        # her persona system prompt (calls carrying it are her speaking: they stay with Claude)
+        self.background_ok: Callable[[], bool] = lambda: True
+        self.voice_prefix = ""
+        self.background_calls = 0
 
     def __getattr__(self, name):                       # think, keep_alive, host, gpu_layers...
         return getattr(self.local, name)
@@ -364,10 +374,38 @@ class ClaudeMind:
             return "daily limit"
         return None
 
+    def her_voice(self, messages: list[dict]) -> bool:
+        """The call is her speaking (her persona system prompt): a line she says first, a reply."""
+        if not self.voice_prefix:
+            return False
+        return any(m.get("role") == "system" and str(m.get("content") or "").startswith(self.voice_prefix)
+                   for m in messages)
+
+    def is_background(self, messages: list[dict], tools: list[dict] | None) -> bool:
+        if self.background != "local" or not self.background_model or tools:
+            return False
+        if any(m.get("images") for m in messages) or self.her_voice(messages):
+            return False
+        try:
+            return bool(self.background_ok())
+        except Exception:
+            return False
+
     def chat(self, model: str, messages: list[dict], tools: list[dict] | None = None,
              options: dict[str, Any] | None = None, on_text: Callable[[str], None] | None = None,
              fmt: str | dict | None = None, keep_alive: str | int | None = None) -> ChatReply:
         why = self.why_local(messages)
+        if why is None and self.is_background(messages, tools):
+            try:
+                reply = self.local.chat(self.background_model, messages, tools, options=options, on_text=on_text,
+                                        fmt=fmt, keep_alive=self.background_keep_alive if keep_alive is None else keep_alive)
+            except Exception as exc:                       # Ollama down, out of memory: Claude does it
+                log.info("mind: background on %s failed (%s), Claude instead", self.background_model, exc)
+            else:
+                self.background_calls += 1
+                self.last_route = "local"
+                log.info("mind: local (background, %s)", self.background_model)
+                return reply
         if why == "touches a secret" and tools and not self.privacy.active:
             cleaned = self.without_secrets(messages)          # live chat after a secret: Claude, minus the secret
             if cleaned is not None and not self.privacy.touches(json.dumps(cleaned, ensure_ascii=False)):
@@ -436,7 +474,8 @@ class ClaudeMind:
 
     def status(self) -> dict:
         return {"enabled": True, "available": self.available, "calls_today": self.calls_today(),
-                "daily_calls": self.daily_calls, "secret": self.privacy.secret, "private": self.privacy.active,
+                "daily_calls": self.daily_calls, "background": self.background,
+                "background_calls": self.background_calls, "secret": self.privacy.secret, "private": self.privacy.active,
                 "last": self.last_route, "error": self.last_error}
 
 

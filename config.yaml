@@ -230,6 +230,15 @@ brain:
   chat_timeout_s: 90
   secret_min: 30
   local_keep_alive: 5m      # the local model leaves the GPU 5 min after its last secret
+  # Background work on the laptop instead of Claude (2026-12-07): calls with no tools that aren't her
+  # speaking (chat summaries, friend memory, diary, recipes, stories, notes). Her own lines and live
+  # chat stay with Claude. While a game / training run has the GPU (gpu_guard, game mode) Claude does
+  # it instead, so nothing loads. Lab (same chat, Claude as reference): qwen3:8b kept the friend
+  # facts and wrote the summary in they/them with nothing invented; qwen3:4b-instruct wrote he/his and
+  # invented a detail. "claude" = everything to Claude as before.
+  background: local
+  background_model: qwen3:8b
+  background_keep_alive: 2m
 
 health:
   # Sleep, steps and heart rate from the Galaxy Watch (through Health Connect on the phone). Nothing
