@@ -1256,6 +1256,11 @@ def run_voice(cfg, verbose: bool, tray: bool = False):
                        cfg.stt.get("fast_model_dir"), cfg.stt.get("fast_min_snr_db", 12.0),
                        cfg.stt.get("prompt"), cfg.stt.get("cpu_threads", 0), gpu=cfg.stt.get("gpu"),
                        gpu_allowed=lambda: ctx.gpu_guard is None or not ctx.gpu_guard.busy)
+    def chat_so_far() -> str:                  # Whisper hears words that fit the chat going on (looked up late:
+        conv = getattr(getattr(ctx, "agent", None), "conv", None)   # ctx is built below)
+        return conv.lately(float(cfg.stt.get("context_s", 300))) if conv is not None and hasattr(conv, "lately") else ""
+
+    stt.context = chat_so_far
     speaker = Speaker(cfg.tts.engine, cfg.tts.piper_voice, cfg.tts.speed, a.output_device, mic=mic,
                       natural_voice=cfg.tts.get("natural_voice", "Microsoft Ava Online"), cfg_tts=dict(cfg.tts))
     speaker.on_speech = lambda action, data: bus.publish("speech", {"action": action, **data})

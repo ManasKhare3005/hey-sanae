@@ -245,6 +245,30 @@ class Conversation:
                              "Bring it up only if it fits")
             return " ".join(parts) or None
 
+    def lately(self, within_s: float = 300, words: int = 60) -> str:
+        """The last exchange, as plain words ("Manas: ... Sanae: ..."), if it was within `within_s`:
+        Whisper's hint for the next thing they say ("husky" after "what's your favourite dog?",
+        not "who's keys"). "" when there's no chat going on."""
+        import re
+
+        with self.lock:
+            self._sync()
+            if not self.turns or self.clock() - self.times[-1] > within_s:
+                return ""
+            lines = []
+            for m in self.turns[-1]:
+                text = str(m.get("content") or "")
+                if m.get("role") == "user":
+                    text = _TIME.sub("", said(m))
+                elif m.get("role") != "assistant" or m.get("tool_calls"):
+                    continue
+                text = re.sub(r"\[[a-z_ ]+\]|\([^)]*\)", " ", text)   # [happy] tags, (notes)
+                text = " ".join(text.split())
+                if text:
+                    lines.append(text)
+        joined = " ".join(lines).split()
+        return " ".join(joined[-words:])
+
     def add(self, turn: list[dict]):
         # Kept as said: the one-off notes on a request (recall, mood, the window, the summary, her
         # "speak first" instructions with lines to avoid) stay out, or the model copies them later

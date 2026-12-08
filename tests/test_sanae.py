@@ -744,7 +744,7 @@ def test_stt_routes_clear_speech_to_fast_engine_and_quiet_to_whisper():
     used = []
     stt.fast = type("F", (), {"transcribe": lambda self, a: used.append("fast") or "Open YouTube."})()
     stt.fast_min_snr_db = 12.0
-    stt.whisper = lambda a: used.append("whisper") or "open youtube"
+    stt.whisper = lambda a, prompt=None: used.append("whisper") or "open youtube"
     assert stt.transcribe(clear) == "Open YouTube." and used == ["fast"]
     assert stt.transcribe(murky) == "open youtube" and used == ["fast", "whisper"]
     stt.fast = type("F", (), {"transcribe": lambda self, a: ""})()   # fast engine heard nothing
