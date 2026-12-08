@@ -1074,7 +1074,7 @@ def test_api_approvals_race_and_websocket():
     assert a.done.is_set() and a.approved is True
     rt.approvals.close(a, True, "dashboard")
     assert client.post(f"/api/approvals/{a.id}", json={"approved": False}).status_code == 404
-    with client.websocket_connect("/api/ws") as ws:
+    with client.websocket_connect("/api/ws", headers={"host": "127.0.0.1:8765"}) as ws:
         hello = ws.receive_json()
         assert hello["kind"] == "hello" and any(e["kind"] == "approval_result" for e in hello["data"]["recent"])
         rt.bus.publish("stage", {"stage": "thinking"})
@@ -4787,3 +4787,31 @@ def test_no_claiming_something_done_without_a_tool(tmp_path):
     agent = make_agent(reg, llm)
     assert agent.handle("nice photo right") == "Want me to sketch a tree?"
     assert "no tool ran" in llm.calls[1]["messages"][-1]["content"]
+
+
+def test_web_pages_on_other_sites_dont_count_as_the_laptop():
+    from sanae.remote import is_local
+
+    lo = "127.0.0.1"
+    assert is_local(lo, {"host": "127.0.0.1:8765", "origin": "http://127.0.0.1:8765"})        # dashboard
+    assert is_local(lo, {"host": "127.0.0.1:8765", "origin": "http://127.0.0.1:42022"})       # avatar page
+    assert is_local(lo, {"host": "localhost:8765", "sec-fetch-site": "same-origin"})
+    assert is_local("::1", {"host": "[::1]:8765"})
+    assert not is_local(lo, {"host": "127.0.0.1:8765", "origin": "https://evil.example"})     # CSRF / WebSocket
+    assert not is_local(lo, {"host": "evil.example:8765"})                                    # DNS rebinding
+    assert not is_local(lo, {"host": "127.0.0.1:8765", "origin": "null"})                     # sandboxed iframe
+    assert not is_local(lo, {"host": "127.0.0.1:8765", "sec-fetch-site": "cross-site"})       # <img src=...>
+    assert not is_local(lo, {"host": "127.0.0.1:8765", "origin": "http://127.0.0.1.evil.example"})
+
+
+def test_the_event_websocket_refuses_other_sites(tmp_path):
+    from starlette.websockets import WebSocketDisconnect
+
+    client, rt = api_client(tmp_path)
+    with client.websocket_connect("/api/ws", headers={"host": "127.0.0.1:8765", "origin": "http://127.0.0.1:8765"}) as ws:
+        assert ws.receive_json()["kind"] == "hello"
+    for bad in ({"host": "127.0.0.1:8765", "origin": "https://evil.example"}, {"host": "evil.example:8765"}):
+        with pytest.raises(WebSocketDisconnect):
+            with client.websocket_connect("/api/ws", headers=bad) as ws:
+                ws.receive_json()
+    assert client.get("/api/pair", headers={"host": "evil.example:8765"}).status_code == 401

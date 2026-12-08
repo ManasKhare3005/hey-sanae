@@ -4,6 +4,14 @@ The API stays bound to 127.0.0.1. The phone reaches it through `tailscale serve`
 proxies https://<laptop>.<tailnet>.ts.net to 127.0.0.1:8765 and adds forwarding headers.
 So a request is local only if it comes from loopback *without* those headers; everything
 else must present the token (Authorization: Bearer <token>, or ?token= for WebSockets).
+
+Loopback alone isn't enough: every web page you open runs in a browser on this laptop. A page
+on evil.example can POST to http://127.0.0.1:8765 (a text/plain body is still parsed as JSON),
+open the event WebSocket (WebSockets ignore CORS), or rebind its own hostname to 127.0.0.1 and
+read /api/pair (the phone token). So "local" also needs the Host header to be a loopback name
+(rebinding keeps the attacker's hostname) and any Origin to be a loopback origin (the dashboard,
+the desktop app and the avatar page are all served from 127.0.0.1), and the browser must not
+mark it cross-site (Sec-Fetch-Site, for requests without an Origin such as <img>).
 """
 from __future__ import annotations
 
@@ -16,7 +24,7 @@ import shutil
 import subprocess
 import wave
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import numpy as np
 
@@ -42,10 +50,38 @@ def load_token(path: str | Path = "data/phone_token.txt") -> str:
     return token
 
 
+def _loopback_name(host: str) -> bool:
+    """'127.0.0.1:8765', 'localhost', '[::1]:8765' -> True; 'evil.example:8765' -> False."""
+    host = (host or "").strip().lower()
+    if host.startswith("["):                       # [::1]:8765
+        host = host[1:].split("]", 1)[0]
+    elif host.count(":") == 1:
+        host = host.split(":", 1)[0]
+    return host in LOOPBACK
+
+
+def browser_ok(headers) -> bool:
+    """Not a request a web page on another site made the browser send."""
+    origin = headers.get("origin")
+    if origin is not None:
+        if origin == "null":                      # sandboxed iframes, data: URLs
+            return False
+        try:
+            if not _loopback_name(urlsplit(origin).netloc):
+                return False
+        except ValueError:
+            return False
+    return headers.get("sec-fetch-site", "").lower() not in ("cross-site",)
+
+
 def is_local(client_host: str | None, headers) -> bool:
     if client_host not in LOOPBACK:
         return False
-    return not any(h in headers for h in PROXY_HEADERS)
+    if any(h in headers for h in PROXY_HEADERS):
+        return False
+    if not _loopback_name(headers.get("host", "127.0.0.1")):
+        return False                               # DNS rebinding: the page's own hostname
+    return browser_ok(headers)
 
 
 def token_ok(expected: str, headers, query) -> bool:
