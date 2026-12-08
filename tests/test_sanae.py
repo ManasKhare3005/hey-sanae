@@ -4863,7 +4863,9 @@ def test_passwords_and_pins_never_stay_with_her(tmp_path):
     assert redact("remember my wifi password is hunter2zz.") == f"remember my wifi password is {MARK}."
     assert redact("card 4111 1111 1111 1111") == f"card {MARK}" and redact("ssn 431-77-0912") == f"ssn {MARK}"
     for fine in ("what's my pin?", "I forgot my password again", "my password is weird", "call me at 480 555 1234",
-                 "my exam is at 5 PM in room 202", "the pin is in the drawer"):
+                 "my exam is at 5 PM in room 202", "the pin is in the drawer",
+                 "You're not skipping breakfast, are you?", "keeping a light, energetic tone.", "monkey = banana",
+                 '"BLACKPINK": ["2026-10-20"]', '{"key": "valorant-win", "day": 1}'):
         assert redact(fine) == fine
     llm = FakeLLM([ChatReply("Okay, I didn't keep that one.", [])])
     reg = make_registry(tmp_path, llm)
