@@ -31,6 +31,11 @@ def register(reg: ToolRegistry):
         direct=True,
     )
     def remember(fact: str):
+        from ..secrets_guard import has_secret
+
+        if has_secret(fact):
+            return ("I didn't save that: I never keep passwords, PINs or card and account numbers, because I can't "
+                    "be sure who'll ask me for them later. A password manager is the safe place.")
         _, old = store.add_fact(fact)
         return "Got it, I've updated that." if old else "Got it, I'll remember that."
 

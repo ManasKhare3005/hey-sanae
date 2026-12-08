@@ -273,6 +273,9 @@ class Conversation:
         # Kept as said: the one-off notes on a request (recall, mood, the window, the summary, her
         # "speak first" instructions with lines to avoid) stay out, or the model copies them later
         turn = [{**m, "content": said(m)} if m.get("role") == "user" else m for m in turn]
+        from .secrets_guard import redact      # nothing secret stays in the chat (or its summary)
+
+        turn = [{**m, "content": redact(m["content"])} if isinstance(m.get("content"), str) else m for m in turn]
         with self.lock:
             self._sync()
             self.turns.append(turn)

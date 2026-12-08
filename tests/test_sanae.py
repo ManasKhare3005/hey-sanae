@@ -4850,3 +4850,31 @@ def test_uploads_over_the_size_cap_are_refused_while_reading():
     assert client.post("/api/phone/crash", content=big).status_code == 413
     assert client.post("/api/phone/crash", content=iter([b"x" * 2**20] * 65)).status_code == 413   # chunked
     assert client.post("/api/phone/crash", content=b"boom").status_code == 200
+
+
+def test_passwords_and_pins_never_stay_with_her(tmp_path):
+    import json
+    import logging
+
+    from sanae.memory import MemoryStore
+    from sanae.secrets_guard import MARK, RedactingFilter, redact
+
+    assert redact("my bank pin is 8812") == f"my bank pin is {MARK}"
+    assert redact("remember my wifi password is hunter2zz.") == f"remember my wifi password is {MARK}."
+    assert redact("card 4111 1111 1111 1111") == f"card {MARK}" and redact("ssn 431-77-0912") == f"ssn {MARK}"
+    for fine in ("what's my pin?", "I forgot my password again", "my password is weird", "call me at 480 555 1234",
+                 "my exam is at 5 PM in room 202", "the pin is in the drawer"):
+        assert redact(fine) == fine
+    llm = FakeLLM([ChatReply("Okay, I didn't keep that one.", [])])
+    reg = make_registry(tmp_path, llm)
+    agent = make_agent(reg, llm)
+    agent.handle("let this be a secret between us: my bank pin is 8812")
+    sent = json.dumps(llm.calls[-1]["messages"])
+    assert "8812" not in sent and MARK in sent and "password manager" in sent
+    assert "8812" not in json.dumps(agent.history)
+    store = MemoryStore(":memory:", WordEmbedder())
+    store.log_turn("my pin is 8812", "got it, 8812")
+    assert "8812" not in str([tuple(r) for r in store.db.execute("SELECT user, reply FROM turns").fetchall()])
+    record = logging.LogRecord("x", logging.INFO, "", 0, "heard: %s", ("my password is hunter2zz",), None)
+    RedactingFilter().filter(record)
+    assert "hunter2zz" not in record.getMessage()

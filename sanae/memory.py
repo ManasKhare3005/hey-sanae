@@ -209,7 +209,9 @@ class MemoryStore:
     def add_fact(self, text: str) -> tuple[int, str | None]:
         """Save a fact. Returns (id, old_text) where old_text is set if a near-duplicate
         fact was updated instead of adding a new one."""
-        text = text.strip().rstrip(".")
+        from .secrets_guard import redact
+
+        text = redact(text.strip().rstrip("."))
         with self.lock:
             for rid, score in self._search(self._facts, text, 1):
                 if score >= DUPLICATE_MIN:
@@ -246,6 +248,9 @@ class MemoryStore:
     # ----- conversation log -----
     def log_turn(self, user: str, reply: str, tools: list[str] | None = None, heard: str = "") -> int:
         """`heard`: whose voice it was, from voice ID: "you", "unsure", "other", or "" (typed, or no voice ID)."""
+        from .secrets_guard import redact, scrub, values
+
+        user, reply = redact(user or ""), scrub(reply or "", values(user or ""))
         with self.lock:
             cur = self.db.execute("INSERT INTO turns (ts, user, reply, tools, heard) VALUES (?, ?, ?, ?, ?)",
                                   (now_iso(), user, reply, json.dumps(tools or []), heard))
