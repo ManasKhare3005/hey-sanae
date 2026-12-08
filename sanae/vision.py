@@ -6,10 +6,14 @@ laptop with <1 GB of RAM free and everything crawled while it worked. Say it's a
 a secret between us", "keep it private") and the photo never leaves: the local model looks. Also
 local when Claude isn't set up or fails, while comfort mode is on, or past the daily photo limit.
 
-Locally: the chat model (qwen3:4b-instruct) can't see, and two models don't fit in the 4 GB GPU together,
-so a photo swaps them: the chat model is unloaded, gemma3:4b looks at the photo and writes a plain
-description (copying any text in it exactly), gemma is unloaded right away, and Sanae answers in
-her own voice from that description with her tools (a flyer can become a calendar event).
+Locally: the chat model (qwen3:4b-instruct) can't see, so a vision model looks at the photo and writes a
+plain description (copying any text in it exactly), is unloaded right away, and Sanae answers in her
+own voice from that description with her tools (a flyer can become a calendar event). On the old 4 GB
+GPU the two didn't fit together, so a photo swapped them (unload chat, load gemma, reload chat ~5.5 s).
+On the 8 GB RTX 5070 qwen3-vl:4b-instruct (3.1 GB) fits next to the chat model (3.1 GB): the chat model
+is only unloaded when free VRAM is short (`need_mb`, e.g. a game or training holds some). Measured on a
+test flyer (2026-12-07): qwen3-vl 9/9 details exact, 3.9 s cold / 1.1 s warm, both models stayed loaded;
+gemma3:4b also 9/9 but 6.6 s / 1.8 s, described the colours wrong, and Ollama evicted the chat model.
 
 Speed (local only): the phone says when the camera or share sheet opens (warm()), so the swap happens while
 the photo is framed and the question typed; a warm gemma not used within WARM_S is put away again
@@ -41,6 +45,9 @@ LOOK_PROMPT = (
     "who any person is. If you aren't sure what something is, say what it looks like. Then answer this "
     "question about it: {q}"
 )
+# A photo + the prompt is < 1k tokens. Without this the vision model got the chat context (8192), grew,
+# and Ollama evicted the chat model to fit it (measured 2026-12-07).
+VISION_OPTIONS = {"num_ctx": 4096}
 WARM_S = 120          # a warmed-up gemma waits this long for the photo, then the chat model comes back
 DEFAULT_Q = "What's in it? What do you think?"
 PHOTO_TAG = "(Sent a photo)"
@@ -94,8 +101,13 @@ def prepare(data: bytes, max_side: int = 896) -> bytes:
 
 class Vision:
     def __init__(self, llm, model: str = "gemma3:4b", chat_model: str = "", max_side: int = 896,
-                 remember_s: float = 600, clock=time.time, warm_s: float = WARM_S):
+                 remember_s: float = 600, clock=time.time, warm_s: float = WARM_S,
+                 need_mb: int = 0, free_mb=None):
         self.llm, self.model, self.chat_model = llm, model, chat_model
+        # VRAM the vision model needs next to the chat model; free_mb() -> free VRAM now (None = unknown).
+        # need_mb 0 or no reading = always swap, as on the 4 GB GPU.
+        self.need_mb, self.free_mb = need_mb, free_mb
+        self._swapped = False              # the chat model was put away for this photo: bring it back after
         self.max_side, self.remember_s, self.clock = max_side, remember_s, clock
         self.warm_s = warm_s
         self.cloud = None                  # cloudbrain.CloudBrain (set in main once it exists): Claude looks first
@@ -126,9 +138,8 @@ class Vision:
         with self._lock:
             self._cancel_timer()
             if not self.warm_at:
-                if self.chat_model:
-                    self.llm.unload(self.chat_model)
-                self.llm.preload(self.model, keep_alive=f"{int(self.warm_s) + 30}s")
+                self._make_room()
+                self.llm.preload(self.model, keep_alive=f"{int(self.warm_s) + 30}s", options=VISION_OPTIONS)
             self.warm_at = self.clock()
             self._timer = threading.Timer(self.warm_s, self.cool)
             self._timer.daemon = True
@@ -142,8 +153,25 @@ class Vision:
                 return
             self.warm_at = 0.0
             self.llm.unload(self.model)
-            if self.chat_model:
+            if self.chat_model and self._swapped:
                 self.llm.preload(self.chat_model)
+            self._swapped = False
+
+    def _room(self) -> bool:
+        """The vision model fits next to the chat model right now (no swap needed)."""
+        if not self.need_mb or self.free_mb is None:
+            return False
+        try:
+            free = self.free_mb()
+        except Exception:
+            return False
+        return free is not None and free >= self.need_mb
+
+    def _make_room(self):
+        """Put the chat model away only if the vision model wouldn't fit next to it."""
+        if self.chat_model and not self._room():
+            self.llm.unload(self.chat_model)
+            self._swapped = True
 
     def _cancel_timer(self):
         if self._timer is not None:
@@ -162,13 +190,13 @@ class Vision:
                 return text
         with self._lock:
             self._cancel_timer()
-            if self.chat_model:       # make room: both don't fit in 4 GB (instant if already out,
-                self.llm.unload(self.chat_model)  # but a voice command may have brought it back)
-            self.warm_at = 0.0                            # gemma leaves right after this answer
+            self._make_room()         # a voice command may have brought the chat model back since a warm-up
+            self.warm_at = 0.0                            # the vision model leaves right after this answer
+            self._swapped = False                         # the chat model loads again with the next reply
             try:
                 reply = self.llm.chat(self.model, [{"role": "user", "content": LOOK_PROMPT.format(q=q),
                                                     "images": [base64.b64encode(jpeg).decode()]}],
-                                      options={"num_predict": 150, "temperature": 0.2}, keep_alive=0)
+                                      options={**VISION_OPTIONS, "num_predict": 150, "temperature": 0.2}, keep_alive=0)
             except BaseException:
                 del jpeg
                 raise

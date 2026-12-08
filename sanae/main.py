@@ -230,7 +230,8 @@ def build(cfg, confirm, on_event, bus=None, approvals=None):
         from .vision import Vision
 
         ctx.vision = Vision(local_llm, vis.get("model", "gemma3:4b"), cfg.llm.fast_model, vis.get("max_side", 896),
-                            vis.get("remember_min", 10) * 60)
+                            vis.get("remember_min", 10) * 60, need_mb=int(vis.get("need_mb", 0) or 0),
+                            free_mb=nvidia_free_mb)
     ctx.bus = bus                              # tools can publish events (e.g. open a link on the phone)
     if bus is not None and (cfg.get("phone", {}) or {}).get("enabled", True):
         from .phone import PhoneBridge

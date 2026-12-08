@@ -4183,7 +4183,7 @@ class FakeSeer:
     def unload(self, model):
         self.unloaded.append(model)
 
-    def preload(self, model, keep_alive=None):
+    def preload(self, model, keep_alive=None, options=None):
         self.preloaded = getattr(self, "preloaded", []) + [(model, keep_alive)]
 
 
@@ -4206,6 +4206,28 @@ def test_vision_warms_up_when_the_camera_opens():
     v.cool()                                      # photo dropped: gemma out, chat model back
     assert not v.holding
     assert llm.unloaded[-1] == "gemma3:4b" and llm.preloaded[-1] == ("qwen", None) and v.warm_at == 0
+
+
+def test_vision_keeps_the_chat_model_when_both_fit_and_swaps_when_vram_is_short():
+    from sanae.vision import Vision
+
+    free = {"mb": 4500}                           # 8 GB GPU, chat model loaded: room for the vision model
+    llm = FakeSeer()
+    v = Vision(llm, "qwen3-vl:4b-instruct", "qwen", warm_s=60, need_mb=3400, free_mb=lambda: free["mb"])
+    v.warm(background=False)
+    v.cool()                                      # no photo came
+    v.look(_photo(), "")
+    assert llm.unloaded == ["qwen3-vl:4b-instruct"] and llm.preloaded == [("qwen3-vl:4b-instruct", "90s")]
+    free["mb"] = 1200                             # a game holds VRAM now: swap as on the 4 GB GPU
+    v.warm(background=False)
+    v.cool()
+    assert llm.unloaded[-2:] == ["qwen", "qwen3-vl:4b-instruct"] and llm.preloaded[-1] == ("qwen", None)
+    v.look(_photo(), "")
+    assert llm.unloaded[-1] == "qwen"
+    free["mb"] = None                             # can't read VRAM: the safe old way
+    v2 = Vision(FakeSeer(), "m", "qwen", need_mb=3400, free_mb=lambda: free["mb"])
+    v2.look(_photo(), "")
+    assert v2.llm.unloaded == ["qwen"]
 
 
 def test_vision_swaps_models_and_remembers_briefly():
