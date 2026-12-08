@@ -12,6 +12,7 @@ av>=11,<19   # PyAV 19 dropped open(metadata_errors=), which faster-whisper 1.2 
 piper-tts>=1.2.0
 pyttsx3>=2.90
 psutil>=5.9
+pywin32>=306; sys_platform == "win32"   # GPU guard reads Windows' GPU counters (win32pdh)
 Pillow>=10.0
 ddgs>=9.0
 trafilatura>=2.0

@@ -92,6 +92,8 @@ class OllamaClient:
         self.tight_free = dict(tight_free or {})   # model -> MB it needs free, if not tight_free_mb
         self.tight_num_ctx = tight_num_ctx
         self._tight: set[str] = set()            # models to load the gentle way for now
+        # Another app needs the GPU right now (gpuguard.GpuGuard.busy): run on the CPU, load nothing ahead
+        self.yield_gpu: Callable[[], bool] | None = None
         self._slow: dict[str, int] = {}          # model -> slow prompts in a row
         self._reloaded: dict[str, float] = {}    # model -> when it was last reloaded for being slow
 
@@ -260,8 +262,21 @@ class OllamaClient:
                 raise value
             yield value
 
+    def yielding(self) -> bool:
+        try:
+            return bool(self.yield_gpu and self.yield_gpu())
+        except Exception:
+            return False
+
     def _options(self, model: str | None = None) -> dict[str, Any]:
         opts: dict[str, Any] = {"temperature": self.temperature}
+        if self.yielding():                    # a game / training run has the GPU: CPU only, small context
+            opts["num_gpu"] = 0
+            if self.num_ctx:
+                opts["num_ctx"] = min(self.num_ctx, self.tight_num_ctx)
+            if self.num_predict:
+                opts["num_predict"] = self.num_predict
+            return opts
         tight = model in self._tight
         if model in self.gpu_layers and not tight:
             opts["num_gpu"] = self.gpu_layers[model]
@@ -282,8 +297,20 @@ class OllamaClient:
         except requests.RequestException as exc:
             log.warning("unload failed: %s", exc)
 
+    def loaded(self) -> list[str]:
+        """Models Ollama has in memory now."""
+        return list(self._loaded() or {})
+
+    def unload_all(self):
+        """Put every model Ollama holds away (the GPU guard: another app needs the VRAM)."""
+        for model in self.loaded():
+            self.unload(model)
+
     def preload(self, model: str, keep_alive: str | int | None = None):
         """Load a model into memory ahead of time so the first answer is fast."""
+        if self.yielding():
+            log.info("not preloading %s: another app is using the GPU", model)
+            return
         self._prepare(model)
         try:
             requests.post(f"{self.host}/api/generate",
