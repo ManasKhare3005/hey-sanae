@@ -261,7 +261,7 @@ league:
   # aces...), at most one a minute and never mid-fight, then a recap when it ends. Reads Riot's
   # Live Client Data API on this laptop (only up during a game). No language model: the GPU stays
   # free. "How did my last game go?" reads the recaps back. "Not now" silences the reactions.
-  enabled: false            # off: Valorant, not League (game_mode below covers Valorant)
+  enabled: false            # off: League isn't installed
   chatter: true             # false = only the recap at the end
   recap: true
   min_gap_s: 60
@@ -271,7 +271,7 @@ game_mode:
   # GPU is the game's, and stays quiet (no small talk; the avatar closes). It closes -> the chat
   # model loads back and the avatar returns. "Hey Sanae" still works mid-game.
   enabled: true
-  games: [VALORANT-Win64-Shipping.exe]   # the game itself, not the Riot Client
+  games: []                 # the game's own exe, not its launcher
   say_hi: true
   wake_after: true
   check_every_s: 5
@@ -286,13 +286,6 @@ gpu_guard:
   busy_mb: 1500
   busy_util: 35
   check_every_s: 5
-
-valorant:
-  # A one-line recap after each match ("GG, 13 to 9 on Ascent!", plus a rank change after
-  # competitive), never during one. Read from the Riot Client's own presence on this laptop (map,
-  # queue, team scores, rank); nothing is sent anywhere. "How did my last game go?" reads them back.
-  enabled: true
-  recap: true               # false = keep score quietly (still answers "how did my last game go?")
 
 routines:
   # One phrase, several steps. A step is {say: "a line"} or {tool: <name>, args: {...}}; risky tools
@@ -319,7 +312,6 @@ routines:
       say: ["gaming time", "game time", "time to game", "gaming mode"]
       steps:
         - say: "Have fun! I'll get out of the way."
-        - {tool: open_app, args: {name: VALORANT}, quiet: true}
         - {tool: free_gpu, quiet: true}
 
 briefing:

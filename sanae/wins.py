@@ -4,7 +4,6 @@ Wins (each said at most once):
   - commits today in one of your projects (Sanae itself is skipped: most of its commits are mine);
   - three or more todos finished today;
   - a goal's weekly target reached (goals.py);
-  - three Valorant wins in a row today;
   - a good night's sleep (care.py adds it).
 
 Every win is kept for 60 days (kv "wins:log"); when you say you're stressed, down, tired or
@@ -30,12 +29,12 @@ GIT_EVERY_S = 600
 class Wins(Part):
     name = "wins"
 
-    def __init__(self, store=None, clock=time.time, projects=None, todos=None, goals=None, valorant=None,
+    def __init__(self, store=None, clock=time.time, projects=None, todos=None, goals=None,
                  skip_projects=("Sanae",), rng=None):
         import random
 
         super().__init__(store, clock)
-        self.projects, self.todos, self.goals, self.valorant = projects, todos, goals, valorant
+        self.projects, self.todos, self.goals = projects, todos, goals
         self.skip = {s.lower() for s in skip_projects}
         self.rng = rng or random.Random()
         self._git: tuple[float, list[tuple[str, str]]] = (0.0, [])
@@ -73,19 +72,6 @@ class Wins(Part):
             wk = self.now().date().isocalendar()
             for text in self.goals.week_wins():
                 self.add(f"goal:{text}:{wk[0]}-{wk[1]}", f"reached this week's target for their goal \"{text}\"")
-        if self.valorant is not None:
-            try:
-                tag = f"{self.now():%a %b %d}"
-                games = [g for g in self.valorant.all() if str(g.get("when", "")).startswith(tag)]
-                run = 0
-                for g in reversed(games):
-                    if g.get("result") != "Win":
-                        break
-                    run += 1
-                if run >= 3:
-                    self.add(f"valorant:{today}:{len(games)}", f"won {run} Valorant matches in a row today")
-            except Exception as exc:
-                log.debug("valorant wins: %s", exc)
 
     def _commits(self) -> list[tuple[str, str, int]]:
         stamp, cached = self._git

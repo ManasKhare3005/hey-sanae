@@ -49,7 +49,7 @@ def make_parts(ctx, persona) -> list:
 
         w = f.get("wins") if isinstance(f.get("wins"), dict) else {}
         ctx.wins = Wins(mem, projects=ctx.projects, todos=ctx.todos, goals=getattr(ctx, "goals", None),
-                        valorant=ctx.valorant_history, skip_projects=w.get("skip_projects", ["Sanae"]))
+                        skip_projects=w.get("skip_projects", ["Sanae"]))
         parts.append(ctx.wins)
     if on("pushback"):
         from .pushback import Pushback

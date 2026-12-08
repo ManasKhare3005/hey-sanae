@@ -36,9 +36,9 @@ def test_a_failing_callback_doesnt_stop_it():
 
 
 def test_names_and_lines():
-    assert game_name("VALORANT-Win64-Shipping.exe") == "Valorant"
+    assert game_name("League of Legends.exe") == "League"
     assert game_name("Minecraft.exe") == "Minecraft"
-    assert "Valorant" in start_line("VALORANT-Win64-Shipping.exe", random.Random(1))
+    assert "RDR2" in start_line("RDR2.exe", random.Random(1))
 
 
 def test_running_game_matches_process_names(monkeypatch):

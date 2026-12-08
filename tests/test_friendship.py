@@ -137,17 +137,15 @@ def test_wins_noticed_once_and_recalled_when_down():
     g = goals.add("run twice a week")
     goals.log(g, True, "2026-10-19")
     goals.log(g, True, "2026-10-20")
-    val = SimpleNamespace(all=lambda: [{"when": "Mon Oct 19, 0%d:00 PM" % i, "result": "Win"} for i in range(3)])
-    w = Wins(None, clock, Projects(), None, goals, val, rng=random.Random(1))
+    w = Wins(None, clock, Projects(), None, goals, rng=random.Random(1))
     said = []
     for _ in range(5):
         m = w.moments(clock())
         if m:
             said.append(m[0].situation)
             w.used(m[0], clock())
-    assert len(said) == 3
+    assert len(said) == 2
     assert any("2 commits on Flock" in s and "Fix the login bug" in s for s in said)
-    assert any("3 Valorant matches in a row" in s for s in said)
     assert any("this week's target" in s and "run twice a week" in s for s in said)
     assert w.moments(clock()) == [] and Projects.calls == 1              # git checked once per 10 min
 
@@ -169,19 +167,19 @@ def test_pushback_once_with_a_reason_then_lets_go():
     exam = SimpleNamespace(title="Networks midterm", start=dt.datetime(2026, 10, 20, 10, 0), all_day=False)
     ctx = SimpleNamespace(events=SimpleNamespace(between=lambda a, b: [exam] if a <= exam.start < b else []), canvas=None)
     p = Pushback(None, clock, ctx, late_from="00:30", rng=random.Random(1))
-    n = p.notes("ok one more valorant game")
+    n = p.notes("ok one more game")
     assert n and "1:30 AM" in n[0] and "Networks midterm at 10 AM" in n[0] and "Push back once" in n[0]
     assert "respect it" in p.notes("nah I'm fine, just one")[0]
     assert p.notes("one more game") == []                                 # dropped for tonight
-    assert p.game_line("VALORANT-Win64-Shipping.exe") is None
+    assert p.game_line("RDR2.exe") is None
 
     clock.at(dt.datetime(2026, 10, 20, 15, 0))                            # the afternoon: nothing to push on
     p2 = Pushback(None, clock, SimpleNamespace(events=None, canvas=None))
     assert p2.notes("one more game") == [] and p2.notes("should I take the 8 AM section?") == [HONEST]
 
-    clock.at(dt.datetime(2026, 10, 21, 1, 0))                             # next night: fresh, and Valorant starting
+    clock.at(dt.datetime(2026, 10, 21, 1, 0))                             # next night: fresh, and a game starting
     exam.start = dt.datetime(2026, 10, 21, 9, 0)
-    line = p.game_line("VALORANT-Win64-Shipping.exe")
+    line = p.game_line("RDR2.exe")
     assert line and "Networks midterm" in line
 
 

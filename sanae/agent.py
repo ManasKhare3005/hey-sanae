@@ -285,16 +285,6 @@ def direct_route(user_text: str, tools, last_reply: str = "", studying: bool = F
 
         if route := canvas_route(text):
             return route
-    if "valorant_games" in tools:
-        from .valorant import LAST_GAME
-
-        if LAST_GAME.search(text) and not re.search(r"\bleague\b", text, re.I):
-            n = re.search(r"\blast (\d+|two|three|four|five|ten) (games|matches)\b", text, re.I)
-            words = {"two": 2, "three": 3, "four": 4, "five": 5, "ten": 10}
-            count = (int(n.group(1)) if n.group(1).isdigit() else words[n.group(1).lower()]) if n else 1
-            if count == 1 and re.search(r"\b(how have i been|my rank|how'?s my rank)\b", text, re.I):
-                count = 5
-            return "valorant_games", {"games": count}
     if "health_today" in tools:
         from .health import ASK_HEART, ASK_SLEEP, ASK_STEPS
 

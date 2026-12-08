@@ -111,11 +111,10 @@ class Context:
         self.reminders = None
         self.health = None     # health.Health: sleep / steps / heart rate the phone sends (off until enabled there)
         self.league_history = None   # league.LeagueHistory: recaps of the games she watched
-        self.game_mode = None  # gamemode.GameMode: Valorant etc. running -> models unloaded, quiet
+        self.game_mode = None  # gamemode.GameMode: a game running -> models unloaded, quiet
         self.gpu_guard = None  # gpuguard.GpuGuard: another app needs the GPU -> she keeps off it
         self.local_llm = None  # the Ollama client itself (llm may be Claude's mind in front of it)
         self.services = None   # services.Services: keeps Ollama and SearXNG running
-        self.valorant_history = None   # valorant.ValorantHistory: recaps of the matches she kept score of
         self.routines = None   # routines.Routines: "goodnight", "study time", ... from config.yaml
         self.briefing = None   # briefing.Briefing: the morning rundown on the first wake after 5 AM
         self.todos = None      # todos.Todos: the todo list (synced to the phone and its widget)
@@ -324,10 +323,6 @@ def build(cfg, confirm, on_event, bus=None, approvals=None):
         from .league import LeagueHistory
 
         ctx.league_history = LeagueHistory(ctx.memory)
-    if (cfg.get("valorant", {}) or {}).get("enabled", True) and ctx.memory is not None:
-        from .valorant import ValorantHistory
-
-        ctx.valorant_history = ValorantHistory(ctx.memory)
     if (cfg.get("health", {}) or {}).get("enabled", True) and ctx.memory is not None:
         from .health import Health
 
@@ -850,7 +845,7 @@ def start_initiative(cfg, ctx, llm, agent, bus, say, busy):
 
 
 def start_game_mode(cfg, ctx, llm, bus, announcements):
-    """Valorant (or another configured game) starts -> models unloaded, she goes quiet; it closes ->
+    """A game starts -> models unloaded, she goes quiet; it closes ->
     the chat model and the avatar come back (gamemode.py)."""
     gm = cfg.get("game_mode", {}) or {}
     if not gm.get("enabled", True):
@@ -962,28 +957,6 @@ def start_league(cfg, ctx, announcements):
 
     return LeagueCompanion(lambda line: announcements.put(("game", line)), on_recap, quiet=quiet,
                            min_gap_s=float(lc.get("min_gap_s", 60)), chatter=bool(lc.get("chatter", True))).start()
-
-
-def start_valorant(cfg, ctx, announcements):
-    """A recap after each Valorant match, from the Riot Client's own presence (valorant.py). Nothing
-    during the match; template lines only."""
-    vc = cfg.get("valorant", {}) or {}
-    if not vc.get("enabled", True) or os.name != "nt":
-        return None
-    import datetime as dt
-
-    from .valorant import ValorantWatch
-
-    def on_recap(text, match):
-        if ctx.valorant_history is not None:
-            ctx.valorant_history.add(match, text, f"{dt.datetime.now():%a %b %d, %I:%M %p}".replace(" 0", " "))
-        if ctx.bus is not None:
-            ctx.bus.publish("valorant", {"action": "recap", "text": text, "result": match.result})
-        quiet = ctx.dnd is not None and ctx.dnd.quiet_until > time.time()
-        if vc.get("recap", True) and not quiet:
-            announcements.put(text)            # spoken, and part of the chat ("ugh, our duelist...")
-
-    return ValorantWatch(on_recap).start()
 
 
 def start_alerts(ctx, bus):
@@ -1655,7 +1628,6 @@ def run_voice(cfg, verbose: bool, tray: bool = False):
     ctx.study = StudyBuddy(ctx, lambda text, chat: announcements.put(("chat", text) if chat else text),
                            getattr(ctx, "line_for", None), st.get("focus_min", 25), st.get("break_min", 5))
     league = start_league(cfg, ctx, announcements)
-    valorant = start_valorant(cfg, ctx, announcements)
     ctx.game_mode = start_game_mode(cfg, ctx, llm, bus, announcements)
     ctx.gpu_guard = start_gpu_guard(cfg, ctx, bus)
     from . import services
@@ -1778,8 +1750,6 @@ def run_voice(cfg, verbose: bool, tray: bool = False):
             initiative.stop()
         if league:
             league.stop()
-        if valorant:
-            valorant.stop()
         if screen_time:
             screen_time.stop()
         mic.stop()

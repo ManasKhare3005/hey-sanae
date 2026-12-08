@@ -151,7 +151,7 @@ friend:
   # goals she keeps you to: mention one ("I want to run 3 times a week"), say yes when she offers;
   # "went for a run" / "skipped it" is noted, an evening check-in when you're behind (max once a day)
   goals: true
-  # she notices wins (commits in your projects, a todo streak, a goal's weekly target, Valorant win
+  # she notices wins (commits in your projects, a todo streak, a goal's weekly target, a gaming win
   # streaks, good sleep) and says so once; reminds you of one when you're down
   wins: {skip_projects: [Sanae]}
   # honest pushback: late at night or with something due tomorrow, "one more game" gets one kind
