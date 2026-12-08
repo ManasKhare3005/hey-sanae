@@ -19,6 +19,20 @@ def register(reg: ToolRegistry):
         def league_games(games: int = 1):
             return history.spoken(max(1, min(int(games or 1), 20)))
 
+    def library():
+        return getattr(ctx, "library", None)
+
+    @reg.tool(
+        "The games installed on this laptop (Steam, Epic, GOG, Xbox): 'what games do I have?', "
+        "'which games are installed?', 'is RDR2 on here?'.",
+        params={},
+        required=[],
+        direct=True,
+    )
+    def installed_games():
+        lib = library()
+        return lib.spoken() if lib is not None else "I can't see the game library right now."
+
     def buddy():
         return getattr(ctx, "study", None)
 
