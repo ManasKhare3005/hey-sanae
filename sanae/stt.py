@@ -7,12 +7,24 @@
 Measured on synthetic test commands: equal accuracy down to ~10 dB signal-to-noise. But
 on Alex's real voice Moonshine misheard a lot ("close this tab" -> "close the staircase",
 "search" -> "third"), so Whisper is the default and Moonshine is opt-in (stt.fast_model_dir).
+
+GPU (stt.gpu, RTX 5070 laptop, 2026-12): Whisper small.en takes 0.11 s on the GPU vs 1.46 s on the
+CPU (same words; large-v3-turbo / distil-large-v3.5 were no more accurate on 48 test clips with
+noise, and hold ~1 GB instead of ~0.6 GB). The CPU copy stays loaded as the always-ready fallback.
+The GPU copy is loaded in the background when she starts listening (you're still talking while it
+loads, ~1.5 s), dropped after `idle_min` without use, and dropped at once when another app needs the
+GPU (gpuguard). Not ready yet / not allowed / failed -> the CPU copy answers.
 """
 from __future__ import annotations
 
+import glob
 import logging
+import os
+import sys
+import threading
 import time
 from pathlib import Path
+from typing import Callable
 
 import numpy as np
 
@@ -55,10 +67,105 @@ class Moonshine:
         return s.result.text.strip()
 
 
+def cuda_ready() -> bool:
+    """CUDA usable for CTranslate2 (Whisper): the NVIDIA cuBLAS/cuDNN wheels' DLLs on the search
+    path (pip installs them under site-packages/nvidia/*/bin, which Windows doesn't look in)."""
+    try:
+        if os.name == "nt":
+            for d in glob.glob(os.path.join(sys.prefix, "Lib", "site-packages", "nvidia", "*", "bin")):
+                if d not in os.environ.get("PATH", ""):
+                    os.add_dll_directory(d)
+                    os.environ["PATH"] = d + os.pathsep + os.environ.get("PATH", "")
+        import ctranslate2
+
+        return ctranslate2.get_cuda_device_count() > 0
+    except Exception as exc:                               # no CUDA wheels, no driver
+        log.debug("CUDA not usable for Whisper: %s", exc)
+        return False
+
+
+class GpuWhisper:
+    """The GPU copy of Whisper, loaded on demand and put away when idle or when the GPU is wanted."""
+
+    def __init__(self, model: str, compute_type: str = "float16", idle_s: float = 600,
+                 allowed: Callable[[], bool] | None = None, loader=None):
+        self.model_name, self.compute_type, self.idle_s = model, compute_type, idle_s
+        self.allowed = allowed or (lambda: True)
+        self._loader = loader                  # tests: a fake WhisperModel factory
+        self.model = None
+        self.last_used = 0.0
+        self._lock = threading.Lock()
+        self._loading = False
+        self._watch: threading.Thread | None = None
+
+    def _make(self):
+        if self._loader is not None:
+            return self._loader()
+        from faster_whisper import WhisperModel
+
+        return WhisperModel(self.model_name, device="cuda", compute_type=self.compute_type)
+
+    def warm(self):
+        """Start loading in the background (no wait). Already loaded -> just counts as used."""
+        self.last_used = time.monotonic()
+        with self._lock:
+            if self.model is not None or self._loading or not self.allowed():
+                return
+            self._loading = True
+        threading.Thread(target=self._load, name="whisper-gpu-load", daemon=True).start()
+
+    def _load(self):
+        t0 = time.perf_counter()
+        try:
+            model = self._make()
+        except Exception as exc:
+            log.warning("Whisper on the GPU unavailable (%s); staying on the CPU", exc)
+            model = None
+        with self._lock:
+            self._loading = False
+            if model is not None and self.allowed():
+                self.model = model
+                log.info("whisper %s on the GPU in %.1fs", self.model_name, time.perf_counter() - t0)
+        if self.model is not None and self._watch is None:
+            self._watch = threading.Thread(target=self._idle_loop, name="whisper-gpu-idle", daemon=True)
+            self._watch.start()
+
+    def ready(self):
+        """The loaded GPU model if it may be used now, else None."""
+        with self._lock:
+            if self.model is None:
+                return None
+            if not self.allowed():
+                self.model = None
+                log.info("whisper left the GPU: another app needs it")
+                return None
+            self.last_used = time.monotonic()
+            return self.model
+
+    def release(self, why: str = ""):
+        with self._lock:
+            if self.model is None:
+                return
+            self.model = None                  # CTranslate2 frees the VRAM when the model is dropped
+        log.info("whisper left the GPU%s", f" ({why})" if why else "")
+
+    def check_idle(self) -> bool:
+        """Put the GPU copy away if it hasn't been used for idle_s. True if it was released."""
+        if self.model is not None and time.monotonic() - self.last_used >= self.idle_s:
+            self.release(f"idle {self.idle_s / 60:.0f} min")
+            return True
+        return False
+
+    def _idle_loop(self):
+        while True:
+            time.sleep(min(30.0, max(1.0, self.idle_s / 4)))
+            self.check_idle()
+
+
 class SpeechToText:
     def __init__(self, model: str = "small.en", device: str = "cpu", compute_type: str = "int8",
                  fast_model_dir: str | None = None, fast_min_snr_db: float = 12.0, prompt: str | None = None,
-                 cpu_threads: int = 0):
+                 cpu_threads: int = 0, gpu: dict | None = None, gpu_allowed: Callable[[], bool] | None = None):
         from faster_whisper import WhisperModel
 
         log.info("loading whisper %s on %s (%s)", model, device, compute_type)
@@ -76,10 +183,39 @@ class SpeechToText:
                 log.info("fast speech-to-text: Moonshine (%s) for clear speech", Path(fast_model_dir).name)
             except Exception as exc:
                 log.warning("Moonshine unavailable (%s); using Whisper only", exc)
+        self.gpu: GpuWhisper | None = None
+        g = gpu or {}
+        if g.get("enabled") and cuda_ready():
+            self.gpu = GpuWhisper(g.get("model") or model, g.get("compute_type", "float16"),
+                                  float(g.get("idle_min", 10)) * 60, gpu_allowed)
+            log.info("Whisper on the GPU when it's free (%s, loaded while you talk)", self.gpu.model_name)
+        self.last_device = "cpu"
+
+    def warm(self):
+        """She started listening: get the GPU copy ready while you talk (no wait)."""
+        if self.gpu is not None:
+            self.gpu.warm()
+
+    def release_gpu(self):
+        if self.gpu is not None:
+            self.gpu.release("another app needs the GPU")
 
     def whisper(self, audio: np.ndarray, prompt: str | None = None) -> str:
         """`prompt` overrides the command vocabulary hint (notes pass the topic + recent text)."""
-        segments, _ = self.model.transcribe(
+        model = self.gpu.ready() if self.gpu is not None else None
+        if model is not None:
+            try:
+                text = self._run(model, audio, prompt)
+                self.last_device = "gpu"
+                return text
+            except Exception as exc:           # out of VRAM, driver reset: the CPU copy takes over
+                log.warning("Whisper on the GPU failed (%s); using the CPU", exc)
+                self.gpu.release("failed")
+        self.last_device = "cpu"
+        return self._run(self.model, audio, prompt)
+
+    def _run(self, model, audio: np.ndarray, prompt: str | None) -> str:
+        segments, _ = model.transcribe(
             audio,
             language="en",
             beam_size=1,
@@ -98,5 +234,7 @@ class SpeechToText:
             engine, text = "moonshine", self.fast.transcribe(audio)
         if not text:
             engine, text = "whisper", self.whisper(audio)
+        if engine == "whisper":
+            engine += f" {getattr(self, 'last_device', 'cpu')}"
         log.info("heard (%s, %.1f dB, %.2fs): %r", engine, snr, time.perf_counter() - start, text)
         return text

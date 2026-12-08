@@ -406,8 +406,18 @@ audio:
 stt:
   # tiny.en / base.en / small.en / medium.en. small.en is the sweet spot on CPU
   model: small.en
-  device: cpu        # keep on CPU so the LLM gets all the VRAM
+  device: cpu        # the always-ready copy; the GPU copy below is used when it's free
   compute_type: int8
+  # Whisper on the NVIDIA GPU: 0.11 s instead of 1.46 s per command (RTX 5070, small.en, same
+  # words). Loaded in the background when she starts listening, dropped after idle_min, and at
+  # once when another app needs the GPU (gpu_guard). Needs the nvidia-cublas-cu12 and
+  # nvidia-cudnn-cu12 wheels (requirements.txt). model: blank = same as above; large-v3-turbo
+  # holds ~1 GB instead of ~0.6 GB and wasn't more accurate on the test clips.
+  gpu:
+    enabled: true
+    model: ""
+    compute_type: float16
+    idle_min: 10
   cpu_threads: 6     # measured best with the avatar running (it stays on the efficiency cores)
   # Words to expect; helps Whisper with commands and app/site names (quiet speech: 24% -> 19% errors)
   prompt: "Voice commands to an assistant called Sanae: open YouTube, search for, close this tab, play the video, volume, Spotify, Chrome, Google."
