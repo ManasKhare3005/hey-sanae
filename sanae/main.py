@@ -1682,7 +1682,8 @@ def run_voice(cfg, verbose: bool, tray: bool = False):
         tray_icon = Tray(cfg.assistant.name, f"http://{d.get('host', '127.0.0.1')}:{d.get('port', 8765)}",
                          sleep_models, controls, *((toggle_avatar, reset_avatar) if (cfg.get("avatar", {}) or {}).get("enabled")
                                                    else (None, None))).start()
-    say_main(f"{cfg.assistant.name} online.")
+    if not os.environ.get("SANAE_QUIET_START"):    # set by restarts at night / in the background
+        say_main(f"{cfg.assistant.name} online.")
 
     try:
         beat.set("waiting for wake word")
