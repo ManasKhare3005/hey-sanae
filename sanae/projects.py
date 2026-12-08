@@ -403,6 +403,24 @@ class Projects:
                 return f"python {f}"
         return None
 
+    def known_command(self, p: Project, command: str) -> bool:
+        """The project's own start command, or one of its package.json scripts ("npm run test"):
+        safe to run without asking. Anything else is an arbitrary shell command (cmd /c) and is
+        only run after a yes (tools/code.py run_project)."""
+        cmd = " ".join((command or "").split())
+        if not cmd:
+            return True
+        if cmd == (self.run_command(p) or ""):
+            return True
+        m = re.fullmatch(r"(npm|pnpm|yarn)( run)? ([\w:.\-]+)", cmd)
+        if m:
+            try:
+                scripts = json.loads((p.path / "package.json").read_text(encoding="utf-8")).get("scripts", {})
+            except (OSError, ValueError):
+                scripts = {}
+            return m.group(3) in scripts
+        return False
+
     def start(self, p: Project, command: str = "") -> str:
         mine = self._started.get(p.slug)
         if mine and mine[0].poll() is None:
