@@ -6,7 +6,7 @@ import os
 
 log = logging.getLogger(__name__)
 # kv prefixes the parts keep; the privacy page's "what she learned about you" deletes them too
-KV_PREFIXES = ("goals", "wins", "pushback", "care", "social", "texts", "thoughts", "life", "rituals", "surprises", "together", "journal", "roommate", "promises", "weekend", "cooking", "watching", "japanese", "bucket", "scrapbook", "stories", "asks", "place", "winddown", "groceries", "meals", "playlist", "dailyphoto", "gooddays", "reflect", "aims", "factcheck")
+KV_PREFIXES = ("goals", "wins", "pushback", "care", "social", "texts", "thoughts", "life", "rituals", "surprises", "together", "journal", "roommate", "promises", "weekend", "cooking", "watching", "japanese", "bucket", "scrapbook", "stories", "asks", "place", "winddown", "groceries", "meals", "playlist", "dailyphoto", "gooddays", "reflect", "aims", "factcheck", "gaming")
 
 
 def forget_all(memory):
@@ -194,6 +194,12 @@ def make_parts(ctx, persona) -> list:
                           groceries=getattr(ctx, "groceries", None), friend=ctx.friend, user=ctx.cfg.assistant.user_name,
                           idle=idle_seconds, publish=bus.publish if bus is not None else (lambda k, d: None))
         parts.append(ctx.meals)
+    if on("gaming"):
+        from .gaming import Gaming
+        from .initiative import idle_seconds
+
+        ctx.gaming = Gaming(mem, library=lambda: getattr(ctx, "library", None), idle=idle_seconds)
+        parts.append(ctx.gaming)
     if on("watching") and os.name == "nt":
         from .initiative import idle_seconds
         from .watching import Watching

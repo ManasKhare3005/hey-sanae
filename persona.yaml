@@ -259,6 +259,9 @@ friend:
   # same blocklist as noticing), stays quiet while it's on, asks how it was after (titles only, no
   # made-up plot), "watching the next one tonight?" the next evening, remembers where you're at
   watching: true
+  # gaming together: knows the games installed here and how long you play; after a 20+ min session asks
+  # once how far you got and keeps your answer per game (no spoilers past it, mid-game help in one line)
+  gaming: true
   # weekend plans made together: Friday evening (ask, ask_hours) she offers to plan it ("let's plan
   # the weekend" any day), what you say becomes plans; today's plan on Saturday / Sunday morning,
   # "have fun" before a timed plan, "how was it?" after, a Sunday evening look back
