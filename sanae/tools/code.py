@@ -145,7 +145,15 @@ def register(reg: ToolRegistry):
               required=[], direct=True)
     def run_project(project: str = "", command: str = ""):
         proj, why = pick(project)
-        return why if proj is None else projects().start(proj, command)
+        if proj is None:
+            return why
+        # Only the project's own start command / package.json scripts run without asking: the model
+        # (or text it read on a web page) could otherwise run any shell command through cmd /c
+        if command.strip() and not projects().known_command(proj, command):
+            confirm = getattr(ctx, "confirm", None)
+            if confirm is None or not confirm(f"Run this command in {proj.name}? {command.strip()[:200]}"):
+                return f"I didn't run '{command.strip()[:80]}'. Say yes when I ask if you want it run."
+        return projects().start(proj, command)
 
     @reg.tool("Stop a project that Sanae started. For 'stop Flock', 'kill the server'.",
               params={"project": PROJECT}, required=[], direct=True)
