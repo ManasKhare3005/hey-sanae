@@ -1262,7 +1262,8 @@ def run_voice(cfg, verbose: bool, tray: bool = False):
     mic = Microphone(a.sample_rate, a.input_device)
     stt = SpeechToText(cfg.stt.model, cfg.stt.device, cfg.stt.compute_type,
                        cfg.stt.get("fast_model_dir"), cfg.stt.get("fast_min_snr_db", 12.0),
-                       cfg.stt.get("prompt"), cfg.stt.get("cpu_threads", 0))
+                       cfg.stt.get("prompt"), cfg.stt.get("cpu_threads", 0), gpu=cfg.stt.get("gpu"),
+                       gpu_allowed=lambda: ctx.gpu_guard is None or not ctx.gpu_guard.busy)
     speaker = Speaker(cfg.tts.engine, cfg.tts.piper_voice, cfg.tts.speed, a.output_device, mic=mic,
                       natural_voice=cfg.tts.get("natural_voice", "Microsoft Ava Online"), cfg_tts=dict(cfg.tts))
     speaker.on_speech = lambda action, data: bus.publish("speech", {"action": action, **data})
@@ -1314,6 +1315,7 @@ def run_voice(cfg, verbose: bool, tray: bool = False):
         # YouTube" works in one breath. (Speaker.say already drops Sanae's own voice.)
         if a.chime and not quiet:
             threading.Thread(target=ring, daemon=True).start()
+        stt.warm()                             # the GPU copy of Whisper loads while you talk
         beat.set("listening to command")
 
         def transcribe(audio):                 # keep the recording: voice ID checks who said it
