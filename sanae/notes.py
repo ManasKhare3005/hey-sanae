@@ -350,8 +350,16 @@ class NoteSession:
 
 # ---------------------------------------------------------------- saving ---------
 
+WINDOWS_DEVICES = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(10)), *(f"lpt{i}" for i in range(10))}
+
+
 def safe_name(text: str) -> str:
-    return re.sub(r'[<>:"/\\|?*]+', "", text).strip()[:60] or "Notes"
+    """One file/folder name: no path separators, no ".." (it climbed out of the course folder via
+    ?course=..), no control characters, no Windows device names (CON, NUL...)."""
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "", text or "").strip()[:60].strip(" .")
+    if name.split(".")[0].lower() in WINDOWS_DEVICES:
+        name = "_" + name
+    return name or "Notes"
 
 
 def save(result: NoteResult, folder: Path) -> Path:
