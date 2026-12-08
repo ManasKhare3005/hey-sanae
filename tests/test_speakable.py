@@ -81,3 +81,11 @@ def test_kokoro_follows_her_emotion_and_the_night_voice():
     assert abs(k.tts.speeds[1] - 1.0 / (length * pitch)) < 1e-6 and k.tts.speeds[0] == 1.0
     assert np.abs(sad).max() < np.abs(plain).max() if volume < 1 else True
     assert len(sad) != len(plain) and len(night) != len(plain)
+
+
+def test_piper_says_hums_instead_of_spelling_them():
+    from sanae.tts import unhum
+
+    assert unhum("Mm-hm, okay.") == "uh huh, okay." and unhum("Mhm!") == "uh huh!"
+    assert unhum("Mmm, pizza.") == "hmm, pizza." and unhum("mmkay") == "okay"
+    assert unhum("Hmm, maybe. Mom said hi.") == "Hmm, maybe. Mom said hi."

@@ -43,7 +43,7 @@ STYLES = {
 # Late at night she talks softer and a little slower and calmer (factors on a STYLES entry)
 NIGHT = {"speed": 1.06, "lively": 0.85, "volume": 0.72}
 # Little sounds a person makes, sometimes, at the start of a reply that has this emotion tag
-SOUNDS = {"laugh": ["Hehe,", "Haha,", "Hehe!"], "thinking": ["Hmm...", "Hmm,", "Mm,"], "sad": ["Aw...", "Oh..."],
+SOUNDS = {"laugh": ["Hehe,", "Haha,", "Hehe!"], "thinking": ["Hmm...", "Hmm,"], "sad": ["Aw...", "Oh..."],
           "shy": ["Ehehe,", "Um,"]}
 INTERJECTION = re.compile(r"^\W*(oh+|ah+|aw+|hm+|haha|hehe|ehe+|um+|uh+|well|ooh+|wow|mm+|yay|ugh|heh)\b", re.I)
 
@@ -91,7 +91,7 @@ class PiperTTS:
         self.spellings, self.soft = spellings or {}, soft
 
     def synthesize(self, text: str) -> tuple[np.ndarray, int]:
-        text = respell(text, self.spellings)
+        text = unhum(respell(text, self.spellings))
         speed, pitch, lively, volume = self.style or STYLES["neutral"]
         length = self.length_scale * speed * pitch            # pitch_shift shortens it back
         buf = io.BytesIO()
@@ -113,6 +113,19 @@ class PiperTTS:
         audio = pitch_shift(data.astype(np.float32) / 32768.0, pitch)
         audio = soften(audio, sr, **self.soft) if self.soft is not None else audio
         return (audio * volume).astype(np.float32), sr
+
+
+# espeak reads these as letters ("Mm-hm" -> "em em aitch em"); Piper can't hum (phoneme versions came
+# out as "moo" / "I'm home"), so they become the nearest sounds it does say naturally (checked by Whisper)
+HUMS = [(re.compile(r"\b(m+-?h+m+|m+h+m+|uh-huh)\b", re.I), "uh huh"),
+        (re.compile(r"\bm+-?kay\b", re.I), "okay"),
+        (re.compile(r"\bm{2,}\b", re.I), "hmm")]
+
+
+def unhum(text: str) -> str:
+    for pattern, sound in HUMS:
+        text = pattern.sub(sound, text)
+    return text
 
 
 def respell(text: str, spellings: dict | None) -> str:
@@ -511,7 +524,7 @@ class Speaker:
         return text
 
     def backchannel(self, volume: float = 0.45):
-        """A soft "mm-hm" while the user pauses mid-thought. The mic is muted for the half second
+        """A soft "uh huh" while the user pauses mid-thought. The mic is muted for the half second
         it plays, so neither her voice nor its echo ends up in their recording."""
         if self.piper is None:
             return
@@ -522,7 +535,7 @@ class Speaker:
         if self._mmhm is None:
             old, self.piper.style = getattr(self.piper, "style", None), STYLES["thinking"]
             try:
-                audio, sr = self.piper.synthesize("Mm-hm.")
+                audio, sr = self.piper.synthesize("Uh huh.")
             finally:
                 self.piper.style = old
             self._mmhm = (audio * volume, sr)
