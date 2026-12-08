@@ -445,7 +445,7 @@ tts:
   # Piper takes over automatically when offline. piper: fully local. sapi: built-in Windows voice.
   # kokoro: more natural, ~0.45 s of CPU work per second of speech here (Piper ~0.05 s).
   # Voices were compared with scripts/tts_audition.py (data/voices/).
-  engine: kokoro            # 2026-12-07: Manas picked Kokoro af_heart over Piper and 25 other voices/blends
+  engine: piper             # Kokoro af_heart was tried 2026-12-07: lovely in samples, but slower (RTF 0.26 vs 0.03) and odd live; back to Piper
   natural_voice: Microsoft Ava Online
   piper_voice: models/piper/en_US-hfc_female-medium.onnx   # picked 2026-10-11 (was hfc_male)
   speed: 0.95               # Piper / Ava; Kokoro has its own (kokoro.speed)
