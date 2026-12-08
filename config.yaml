@@ -271,7 +271,10 @@ game_mode:
   # GPU is the game's, and stays quiet (no small talk; the avatar closes). It closes -> the chat
   # model loads back and the avatar returns. "Hey Sanae" still works mid-game.
   enabled: true
-  games: []                 # the game's own exe, not its launcher
+  # Games are found on their own: whatever Steam, Epic, GOG or Xbox has installed (any process run
+  # from the game's folder; launcher stubs and anti-cheat helpers don't count). Add others here:
+  games: []                 # exe names, e.g. [Minecraft.Windows.exe]
+  folders: {}               # {name: install folder}, e.g. {"Hollow Knight": "D:/Games/Hollow Knight"}
   say_hi: true
   wake_after: true
   check_every_s: 5

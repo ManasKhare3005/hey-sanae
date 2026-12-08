@@ -112,6 +112,7 @@ class Context:
         self.health = None     # health.Health: sleep / steps / heart rate the phone sends (off until enabled there)
         self.league_history = None   # league.LeagueHistory: recaps of the games she watched
         self.game_mode = None  # gamemode.GameMode: a game running -> models unloaded, quiet
+        self.library = None    # gamelib.Library: the games installed on this laptop
         self.gpu_guard = None  # gpuguard.GpuGuard: another app needs the GPU -> she keeps off it
         self.local_llm = None  # the Ollama client itself (llm may be Claude's mind in front of it)
         self.services = None   # services.Services: keeps Ollama and SearXNG running
@@ -850,9 +851,15 @@ def start_game_mode(cfg, ctx, llm, bus, announcements):
     gm = cfg.get("game_mode", {}) or {}
     if not gm.get("enabled", True):
         return None
-    from .gamemode import DEFAULT_GAMES, GameMode, running_game, start_line
+    from .gamelib import Library
+    from .gamemode import GameMode, start_line
 
-    games = gm.get("games") or DEFAULT_GAMES
+    # every installed game (Steam, Epic, GOG, Xbox) + game_mode.games exes + game_mode.folders
+    ctx.library = Library(gm.get("games") or [], gm.get("folders") or {})
+
+    def find():
+        game = ctx.library.running()
+        return game.name if game else None
 
     def on_start(game: str):
         quiet = ctx.dnd is not None and ctx.dnd.quiet_until > time.time()
@@ -871,7 +878,7 @@ def start_game_mode(cfg, ctx, llm, bus, announcements):
         bus.publish("status", {"models": "awake"})
         threading.Thread(target=llm.preload, args=(cfg.llm.fast_model,), daemon=True).start()
 
-    return GameMode(lambda: running_game(games), on_start, on_end).start(float(gm.get("check_every_s", 5)))
+    return GameMode(find, on_start, on_end).start(float(gm.get("check_every_s", 5)))
 
 
 def start_gpu_guard(cfg, ctx, bus):
