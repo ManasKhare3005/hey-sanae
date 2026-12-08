@@ -84,12 +84,14 @@ def is_local(client_host: str | None, headers) -> bool:
     return browser_ok(headers)
 
 
-def token_ok(expected: str, headers, query) -> bool:
+def token_ok(expected: str, headers, query, allow_query: bool = True) -> bool:
+    """Bearer header; ?token= only where a header can't be set (the WebSocket): a token in a URL
+    ends up in browser history, proxies' logs and Referer headers."""
     got = ""
     auth = headers.get("authorization", "")
     if auth.lower().startswith("bearer "):
         got = auth[7:].strip()
-    got = got or query.get("token", "")
+    got = got or (query.get("token", "") if allow_query else "")
     return bool(got) and hmac.compare_digest(got.encode(), expected.encode())
 
 

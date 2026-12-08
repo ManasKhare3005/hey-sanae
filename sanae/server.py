@@ -152,8 +152,39 @@ def _gpu():
     return {"vram_used_mb": used, "vram_total_mb": total, "util": util}
 
 
+MAX_BODY = 64 * 2**20     # the biggest upload any endpoint takes (course files: 50 MB)
+
+
+class BodyLimit:
+    """Refuses request bodies over MAX_BODY *while reading*: the endpoints check sizes only after
+    `await request.body()`, which would first hold a huge (or endless chunked) body in memory."""
+
+    def __init__(self, app, limit: int = MAX_BODY):
+        self.app, self.limit = app, limit
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        length = dict(scope.get("headers") or []).get(b"content-length")
+        if length is not None and (not length.isdigit() or int(length) > self.limit):
+            return await JSONResponse({"detail": "too big"}, 413)(scope, receive, send)
+        seen = 0
+
+        async def capped():
+            nonlocal seen
+            message = await receive()
+            if message.get("type") == "http.request":
+                seen += len(message.get("body", b""))
+                if seen > self.limit:
+                    raise HTTPException(413, "too big")
+            return message
+
+        return await self.app(scope, capped, send)
+
+
 def create_app(rt: Runtime) -> FastAPI:
     app = FastAPI(title="Sanae", docs_url="/api/docs", openapi_url="/api/openapi.json")
+    app.add_middleware(BodyLimit)
     cfg = rt.ctx.cfg
     host = cfg.llm.host.rstrip("/")
     searx = (cfg.get("web", {}) or {}).get("searxng_url", "")
@@ -175,8 +206,9 @@ def create_app(rt: Runtime) -> FastAPI:
         return remote.is_local(request.client.host if request.client else None, request.headers)
 
     def allowed(request) -> bool:
+        websocket = request.scope.get("type") == "websocket"
         return local(request) or bool(rt.token) and remote.token_ok(rt.token, request.headers,
-                                                                     request.query_params)
+                                                                     request.query_params, allow_query=websocket)
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
@@ -625,6 +657,9 @@ def create_app(rt: Runtime) -> FastAPI:
             raise HTTPException(400, "empty report")
         path = ROOT / "logs" / "phone-crash.log"
         path.parent.mkdir(exist_ok=True)
+        if path.exists() and path.stat().st_size > 5 * 2**20:           # keep the newest ~1 MB, not forever
+            tail = path.read_bytes()[-2**20:]
+            path.write_bytes(b"(older reports trimmed)\n" + tail)
         with open(path, "a", encoding="utf-8", newline="\n") as f:
             f.write(f"===== received {time.strftime('%Y-%m-%d %H:%M:%S')}\n{text.rstrip()}\n\n")
         log.warning("phone app crash report saved to logs/phone-crash.log")

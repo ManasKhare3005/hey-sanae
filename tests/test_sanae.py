@@ -1350,7 +1350,8 @@ def test_phone_requests_need_the_token_and_local_ones_dont():
     auth = {"Authorization": f"Bearer {token}"}
     assert phone.get("/api/ping", headers=auth).json()["local"] is False
     assert phone.get("/api/pair", headers=auth).status_code == 403            # token never leaves the laptop
-    assert phone.get("/api/state", params={"token": token}).status_code == 200
+    assert phone.get("/api/state", params={"token": token}).status_code == 401    # URL tokens: the WebSocket only
+    assert phone.get("/api/state", headers={"authorization": f"Bearer {token}"}).status_code == 200
     with pytest.raises(Exception):
         with phone.websocket_connect("/api/ws") as ws:
             ws.receive_json()
@@ -4839,3 +4840,13 @@ def test_open_file_asks_before_running_programs_and_never_opens_network_shares(t
     assert "setup.exe is a program or script" in asked[0]
     assert reg.run("open_file", {"path": "\\\\evil-host\\share\\doc.pdf"}) == "I don't open files on network shares."
     assert opened == [str(tmp_path / "notes.pdf")]
+
+
+def test_uploads_over_the_size_cap_are_refused_while_reading():
+    from sanae import server
+
+    client, rt = api_client()
+    big = b"x" * (server.MAX_BODY + 1)
+    assert client.post("/api/phone/crash", content=big).status_code == 413
+    assert client.post("/api/phone/crash", content=iter([b"x" * 2**20] * 65)).status_code == 413   # chunked
+    assert client.post("/api/phone/crash", content=b"boom").status_code == 200
