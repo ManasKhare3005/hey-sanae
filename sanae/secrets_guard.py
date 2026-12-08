@@ -32,6 +32,9 @@ _KEYED = re.compile(
     re.I)
 _DIGITS = re.compile(_KEY + r"(?P<glue>\s+)(?P<q>)(?P<value>(?!\[)\d[\d\- ]{2,}\d)\b", re.I)
 _QUOTED = re.compile(_KEY + r"""(?P<glue>[^.\n?!"“]{0,40}?)(?P<q>["“])(?P<value>[^"”\n]{3,60})["”]""", re.I)
+# .env / config style: API_KEY=..., "client_secret": "...", DB_PASSWORD: ...
+_ENV = re.compile(r"""(?P<key>\b(?:[\w.-]*[_.-])?(?:key|token|secret|passw(?:or)?d|pwd|pass|credential)s?\b["']?\s*[=:]\s*)"""
+                  r"""(?P<q>["']?)(?P<value>(?!\[secret\])[^\s"',;]{6,})""", re.I)
 _SSN = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
 _CARD = re.compile(r"\b(?:\d[ -]?){12,18}\d\b")
 
@@ -61,6 +64,7 @@ def redact(text: str) -> str:
     out = _QUOTED.sub(lambda m: m.group(0)[: m.start("value") - m.start()] + MARK + m.group(0)[m.end("value") - m.start():], text)
     out = _KEYED.sub(_keyed, out)
     out = _DIGITS.sub(_keyed, out)
+    out = _ENV.sub(lambda m: m.group("key") + m.group("q") + MARK, out)
     out = _SSN.sub(MARK, out)
     return _CARD.sub(lambda m: MARK if _luhn(m.group(0)) else m.group(0), out)
 
