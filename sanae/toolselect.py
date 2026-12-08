@@ -40,7 +40,7 @@ FAMILIES: dict[str, list[str]] = {
     "gooddays": ["good_days", "month_wrapped"],
     "playlist": ["our_playlist", "add_to_playlist", "play_playlist", "remove_from_playlist", "song_of_the_week"],
     "routines": ["run_routine"],
-    "league": ["league_games", "installed_games"],
+    "league": ["league_games", "installed_games", "game_time"],
     "health": ["health_today", "heart_rate_now"],
     "goals": ["list_goals", "add_goal", "goal_done", "drop_goal", "list_activities", "add_activity", "activity_done",
               "drop_activity", "list_promises"],
@@ -97,7 +97,7 @@ KEYWORDS: dict[str, re.Pattern] = {
     "cooking": re.compile(r"\b(cook\w*|recipe|bake|baking|kitchen|timer|next step|ingredients?)\b", re.I),
     "health": re.compile(r"\b(sleep|slept|steps|heart ?rate|pulse|bpm|resting hr|health)\b", re.I),
     "league": re.compile(r"\b(league|last (game|match)|my (games?|matches)|ranked|my rank|games? (do i|are|i have|installed)|"
-                         r"installed games|which games|what games|"
+                         r"installed games|which games|what games|play ?time|how long .{0,20}play|"
                          r"how did i (do|play)|kda|win ?rate)\b", re.I),
     "routines": re.compile(r"\b(routine|good ?night|bed ?time|going to bed|study time|gaming time|game time)\b", re.I),
     "weather": re.compile(r"\b(weather|temperature|forecast|rain(ing|y)?|hot|cold|degrees|umbrella|jacket)\b", re.I),

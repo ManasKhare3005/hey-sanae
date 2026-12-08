@@ -33,6 +33,20 @@ def register(reg: ToolRegistry):
         lib = library()
         return lib.spoken() if lib is not None else "I can't see the game library right now."
 
+    @reg.tool(
+        "How long the user played games on this laptop (sessions game mode saw): 'how long did I play today?', "
+        "'how much Red Dead this week?'.",
+        params={"game": {"type": "string", "description": "The game, if they named one; empty for all"},
+                "days": {"type": "integer", "description": "1 for today, 7 for this week (default)"}},
+        required=[],
+        direct=True,
+    )
+    def game_time(game: str = "", days: int = 7):
+        g = getattr(ctx, "gaming", None)
+        if g is None:
+            return "I'm not keeping track of games right now."
+        return g.spoken_time(game or "", max(1, min(int(days or 7), 60)))
+
     def buddy():
         return getattr(ctx, "study", None)
 

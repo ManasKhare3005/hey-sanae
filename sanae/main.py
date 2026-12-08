@@ -861,17 +861,24 @@ def start_game_mode(cfg, ctx, llm, bus, announcements):
         game = ctx.library.running()
         return game.name if game else None
 
+    gaming = getattr(ctx, "gaming", None)        # gaming.py: sessions + where they are in each game
+
     def on_start(game: str):
+        if gaming is not None:
+            gaming.started(game)
         quiet = ctx.dnd is not None and ctx.dnd.quiet_until > time.time()
         if gm.get("say_hi", True) and not quiet:
             late = ctx.pushback.game_line(game) if ctx.pushback is not None else None   # late, with something tomorrow
-            announcements.put(("game", late or start_line(game)))
+            back = gaming.start_line(game) if gaming is not None else None               # "still in Act 2?"
+            announcements.put(("game", late or back or start_line(game)))
         for m in {cfg.llm.fast_model, cfg.llm.planner_model}:
             llm.unload(m)
         ctx.models_asleep = True                 # quiet, no background model work; the avatar closes itself
         bus.publish("status", {"models": "asleep", "game": game})
 
     def on_end(game: str):
+        if gaming is not None:
+            gaming.ended(game)
         if not gm.get("wake_after", True) or not ctx.models_asleep:
             return
         ctx.models_asleep = False                # the avatar comes back too (a hidden one stays hidden)
