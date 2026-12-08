@@ -196,3 +196,32 @@ def test_after_the_secret_the_chat_goes_on_with_claude_without_it():
     assert len(local.calls) == 1                                          # their new words touch it: local
     mind.chat("qwen", [{"role": "user", "content": "Diary: between you and me, I'm thinking of quitting my job soon"}])
     assert len(local.calls) == 2                                          # background work about it: local
+
+
+def test_background_work_runs_locally_but_live_chat_and_her_lines_stay_with_claude():
+    runner = Runner([{"reply": "[happy] claude line", "tool_calls": []}] * 3)
+    local = Local()
+    mind = ClaudeMind(local, {"background": "local", "background_model": "qwen3:8b"}, runner=runner)
+    mind.voice_prefix = "You are Sanae."
+    summary = [{"role": "user", "content": "Update the summary with the new part of the chat: ..."}]
+    mind.chat("qwen3:4b-instruct", summary)                               # a chat summary: local, the 8b
+    assert local.calls[-1]["model"] == "qwen3:8b" and local.calls[-1]["keep_alive"] == "2m" and not runner.sent
+    mind.chat("qwen3:4b-instruct", chat("remind me at 8"), TOOLS)         # live chat: Claude
+    mind.chat("qwen3:4b-instruct", chat("(You speak first: say hi.)"))    # her own line (persona prompt): Claude
+    assert len(runner.sent) == 2 and len(local.calls) == 1
+    mind.background_ok = lambda: False                                    # a game / training has the GPU
+    mind.chat("qwen3:4b-instruct", summary)
+    assert len(runner.sent) == 3 and len(local.calls) == 1 and mind.status()["background_calls"] == 1
+
+
+def test_background_falls_back_to_claude_and_is_off_by_default():
+    class Broken(Local):
+        def chat(self, *a, **kw):
+            raise RuntimeError("Ollama is down")
+
+    runner = Runner([{"reply": "claude summary", "tool_calls": []}] * 2)
+    mind = ClaudeMind(Broken(), {"background": "local", "background_model": "qwen3:8b"}, runner=runner)
+    assert mind.chat("m", [{"role": "user", "content": "summarise"}]).content == "claude summary"
+    plain = ClaudeMind(Local(), {}, runner=runner)                        # brain.background unset: Claude as before
+    plain.chat("m", [{"role": "user", "content": "summarise"}])
+    assert len(runner.sent) == 2 and plain.local.calls == []
