@@ -4815,3 +4815,22 @@ def test_the_event_websocket_refuses_other_sites(tmp_path):
             with client.websocket_connect("/api/ws", headers=bad) as ws:
                 ws.receive_json()
     assert client.get("/api/pair", headers={"host": "evil.example:8765"}).status_code == 401
+
+
+def test_open_file_asks_before_running_programs_and_never_opens_network_shares(tmp_path, monkeypatch):
+    import os
+
+    opened, asked = [], []
+    monkeypatch.setattr(system_tools, "IS_WINDOWS", True)
+    monkeypatch.setattr(os, "startfile", lambda p: opened.append(p), raising=False)
+    reg = make_registry(tmp_path)
+    reg.context.confirm = lambda q: asked.append(q) or False
+    (tmp_path / "notes.pdf").write_bytes(b"%PDF")
+    (tmp_path / "setup.exe").write_bytes(b"MZ")
+    (tmp_path / "x.lnk").write_bytes(b"L")
+    assert reg.run("open_file", {"path": str(tmp_path / "notes.pdf")}) == "Opened notes.pdf."
+    assert reg.run("open_file", {"path": str(tmp_path / "setup.exe")}) == "Okay, I didn't run setup.exe."
+    assert reg.run("open_file", {"path": str(tmp_path / "x.lnk")}) == "Okay, I didn't run x.lnk."
+    assert "setup.exe is a program or script" in asked[0]
+    assert reg.run("open_file", {"path": "\\\\evil-host\\share\\doc.pdf"}) == "I don't open files on network shares."
+    assert opened == [str(tmp_path / "notes.pdf")]

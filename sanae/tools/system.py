@@ -25,6 +25,12 @@ VK = {"volume_mute": 0xAD, "volume_down": 0xAE, "volume_up": 0xAF,
       "next": 0xB0, "previous": 0xB1, "stop": 0xB2, "play_pause": 0xB3}
 
 
+# extensions Windows runs (or that point at something it runs) when "opened"
+RUNS_CODE = {".exe", ".bat", ".cmd", ".com", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".msi",
+             ".msp", ".msc", ".scr", ".lnk", ".url", ".hta", ".cpl", ".reg", ".jar", ".py", ".pyw", ".pif", ".sct",
+             ".scf", ".inf", ".appref-ms", ".application", ".settingcontent-ms", ".library-ms", ".search-ms",
+             ".appx", ".msix", ".appinstaller", ".gadget", ".diagcab", ".chm", ".iso", ".img", ".vhd", ".vhdx"}
+
 def _press(key: str, times: int = 1):
     if not IS_WINDOWS:
         raise RuntimeError("Only supported on Windows")
@@ -344,6 +350,10 @@ def register(reg: ToolRegistry):
         listing = "\n".join(f"{i + 1}. {p}" for i, p in enumerate(hits[:10]))
         return f"Found {len(hits)} file(s), newest first:\n{listing}"
 
+    def ctx_confirm(question: str) -> bool:
+        ask = getattr(ctx, "confirm", None)
+        return bool(ask is not None and ask(question))
+
     @reg.tool(
         "Open a file with its default app. Accepts a full path or a number from the last find_files result.",
         params={"path": {"type": "string"}},
@@ -356,8 +366,14 @@ def register(reg: ToolRegistry):
             if 0 <= idx < len(ctx.last_files):
                 p = ctx.last_files[idx]
         fp = Path(p).expanduser()
+        if p.startswith(("\\\\", "//")):
+            # a network path: opening it makes Windows log in to that machine with your account (NTLM)
+            return "I don't open files on network shares."
         if not fp.exists():
             return f"Error: {p} doesn't exist."
+        # "Opening" a program, script or shortcut runs it: only after a yes, with its name read out
+        if fp.suffix.lower() in RUNS_CODE and not ctx_confirm(f"{fp.name} is a program or script: opening it runs it. Run it?"):
+            return f"Okay, I didn't run {fp.name}."
         if IS_WINDOWS:
             os.startfile(str(fp))  # type: ignore[attr-defined]
         else:
