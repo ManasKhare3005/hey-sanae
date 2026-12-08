@@ -306,8 +306,9 @@ class OllamaClient:
         for model in self.loaded():
             self.unload(model)
 
-    def preload(self, model: str, keep_alive: str | int | None = None):
-        """Load a model into memory ahead of time so the first answer is fast."""
+    def preload(self, model: str, keep_alive: str | int | None = None, options: dict[str, Any] | None = None):
+        """Load a model into memory ahead of time so the first answer is fast. `options` must match
+        the later calls' (a different num_ctx makes Ollama load it again)."""
         if self.yielding():
             log.info("not preloading %s: another app is using the GPU", model)
             return
@@ -315,7 +316,7 @@ class OllamaClient:
         try:
             requests.post(f"{self.host}/api/generate",
                           json={"model": model, "keep_alive": self.keep_alive if keep_alive is None else keep_alive,
-                                "options": self._options(model)},
+                                "options": {**self._options(model), **(options or {})}},
                           timeout=self.timeout)
         except requests.RequestException as exc:
             log.warning("preload failed: %s", exc)

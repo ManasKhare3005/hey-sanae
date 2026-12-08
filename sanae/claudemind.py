@@ -426,10 +426,10 @@ class ClaudeMind:
             s, _ = split([{"role": "system", "content": system}])
             threading.Thread(target=self.runner.prewarm, args=(s + PROTOCOL, CHAT_SCHEMA), daemon=True).start()
 
-    def preload(self, model: str, keep_alive: str | int | None = None):
+    def preload(self, model: str, keep_alive: str | int | None = None, options: dict[str, Any] | None = None):
         """The local model loads only when something needs it (a secret, a fallback)."""
         if self.runner is None:
-            self.local.preload(model, keep_alive)
+            self.local.preload(model, keep_alive, options)
 
     def unload(self, model: str):
         self.local.unload(model)

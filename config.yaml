@@ -44,17 +44,22 @@ llm:
   fast_model_gpu_layers: 99
 
 vision:
-  # Photos from the phone ("what plant is this?", a flyer, a menu). The chat model can't see and
-  # both don't fit in 4 GB, so a photo swaps the chat model out, this model looks, then it's
-  # unloaded again (the phone starts the swap when the camera opens). Photos stay in memory only
-  # (re-encoded, no EXIF/GPS); the description is remembered for follow-ups for remember_min.
+  # Photos from the phone ("what plant is this?", a flyer, a menu). The chat model can't see, so
+  # this model looks and is unloaded right after. On the 8 GB GPU it fits next to the chat model
+  # (no swap); only when less than need_mb is free (a game, training) is the chat model put away
+  # first. Photos stay in memory only (re-encoded, no EXIF/GPS); the description is remembered for
+  # follow-ups for remember_min.
   enabled: true
   # Claude looks first (needs brain.cloud; nothing loads on the laptop, ~3-5 s). "Let this be a
   # secret between us" / "keep it private" with a photo = the local model below looks instead.
   cloud: true
-  model: gemma3:4b
-  # Layers forced onto the GPU; 0 = Ollama decides. Don't force all: that pushed gemma's image
-  # reader onto the CPU (8-9 s per photo vs 2.7 s with Ollama's split).
+  # qwen3-vl:4b-instruct (2026-12-07, test flyer): 9/9 details exact, 3.9 s cold / 1.1 s warm, ~3.1 GB.
+  # gemma3:4b: also 9/9 but 6.6 / 1.8 s, got the colours wrong, and pushed the chat model out.
+  # Use the -instruct tag: plain qwen3-vl:4b is the thinking build and answered with nothing.
+  model: qwen3-vl:4b-instruct
+  need_mb: 3400              # free VRAM it needs next to the chat model; less -> the chat model is put away
+  # Layers forced onto the GPU; 0 = Ollama decides. (On the 4 GB GPU forcing all pushed gemma's image
+  # reader onto the CPU: 8-9 s per photo vs 2.7 s.)
   gpu_layers: 0
   max_side: 896
   remember_min: 10
