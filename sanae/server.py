@@ -246,7 +246,7 @@ def create_app(rt: Runtime) -> FastAPI:
         return with_mood({"heard": text, "reply": reply})
 
     def voice_wav(text: str) -> bytes:
-        """Her voice as WAV bytes (Piper, same voice as the laptop); b"" if there's nothing to say."""
+        """Her voice as WAV bytes (the same voice as the laptop: tts.engine); b"" if there's nothing to say."""
         from .tts import clean_for_speech, make_voice
 
         text = clean_for_speech(text)[:1500]
@@ -254,7 +254,7 @@ def create_app(rt: Runtime) -> FastAPI:
             return b""
         with speech["lock"]:
             if speech["tts"] is None:
-                speech["tts"] = make_voice(cfg.tts)              # same voice as the laptop (Ava or Piper)
+                speech["tts"] = make_voice(cfg.tts)              # same voice as the laptop (Kokoro / Piper / Ava)
                 if speech["tts"] is None:
                     raise HTTPException(503, "no voice available")
             audio, sr = speech["tts"].synthesize(text)

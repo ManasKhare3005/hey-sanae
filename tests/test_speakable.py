@@ -43,3 +43,41 @@ def test_extra_lexicon_is_written_and_read_back(tmp_path):
     assert not lex.add("bad word!", "x")
     again = ExtraLexicon(tmp_path / "extra.txt", TOKENS, KNOWN)
     assert again.words == {"sanae": "s ɑ n ˈ I"} and again.has("SANAE")
+
+
+def test_two_voices_sharing_the_extra_lexicon_dont_drop_each_others_words(tmp_path):
+    laptop = ExtraLexicon(tmp_path / "extra.txt", TOKENS, KNOWN)
+    phone = ExtraLexicon(tmp_path / "extra.txt", TOKENS, KNOWN)     # loaded before the laptop learned anything
+    laptop.add("Sanae", "sɑnˈaɪ")
+    phone.add("Priya", "pɹˈiːjə")
+    assert set(ExtraLexicon(tmp_path / "extra.txt", TOKENS, KNOWN).words) == {"sanae", "priya"}
+
+
+def test_kokoro_follows_her_emotion_and_the_night_voice():
+    import numpy as np
+
+    from sanae.tts import STYLES, KokoroTTS, night_style
+
+    class Engine:
+        def __init__(self):
+            self.speeds = []
+
+        def generate(self, text, sid=0, speed=1.0):
+            self.speeds.append(speed)
+            n = int(24000 / speed)                       # 1 s of speech at speed 1
+            return type("A", (), {"samples": (0.5 * np.sin(np.arange(n) / 5)).astype(np.float32), "sample_rate": 24000})()
+
+    import threading
+
+    k = KokoroTTS.__new__(KokoroTTS)
+    k.tts, k._lock, k.sid, k.speed, k.soft, k.spellings = Engine(), threading.Lock(), 3, 1.0, None, {}
+    k.known, k.extra, k._warned = None, None, set()
+    plain, _ = k.synthesize("hi")
+    k.style = STYLES["sad"]
+    sad, _ = k.synthesize("hi")
+    k.style = night_style(STYLES["neutral"])
+    night, _ = k.synthesize("hi")
+    length, pitch, _, volume = STYLES["sad"]
+    assert abs(k.tts.speeds[1] - 1.0 / (length * pitch)) < 1e-6 and k.tts.speeds[0] == 1.0
+    assert np.abs(sad).max() < np.abs(plain).max() if volume < 1 else True
+    assert len(sad) != len(plain) and len(night) != len(plain)

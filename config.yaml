@@ -445,16 +445,17 @@ tts:
   # Piper takes over automatically when offline. piper: fully local. sapi: built-in Windows voice.
   # kokoro: more natural, ~0.45 s of CPU work per second of speech here (Piper ~0.05 s).
   # Voices were compared with scripts/tts_audition.py (data/voices/).
-  engine: piper
+  engine: kokoro            # 2026-12-07: Manas picked Kokoro af_heart over Piper and 25 other voices/blends
   natural_voice: Microsoft Ava Online
   piper_voice: models/piper/en_US-hfc_female-medium.onnx   # picked 2026-10-11 (was hfc_male)
-  speed: 0.95
+  speed: 0.95               # Piper / Ava; Kokoro has its own (kokoro.speed)
   expressive: true      # her voice follows her emotion tag (slower and softer when sad, brighter when happy)
   # Gentler delivery: a bit quieter, softer s/sh sounds, quiet words lifted (null = off)
   soft: {gain_db: -3.0, treble_db: -2.0, squeeze: 0.35}
   kokoro:
     model_dir: models/kokoro/kokoro-multi-lang-v1_0
     voice: af_heart            # or a blend: {af_heart: 0.6, af_bella: 0.4}
+    speed: 1.0                 # (tts.speed 0.95 is Piper's) af_heart sounded best at 1.0
     threads: 4
   # Late at night she talks softer and a little slower (false = off)
   night: {from: "23:00", until: "06:00"}

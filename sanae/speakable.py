@@ -190,6 +190,13 @@ class ExtraLexicon:
                     self.words[w] = ph
         self._espeak = None
 
+    def _merge(self):
+        if self.path.exists():
+            for line in self.path.read_text(encoding="utf-8").splitlines():
+                w, _, ph = line.partition(" ")
+                if w and ph:
+                    self.words.setdefault(w, ph)
+
     def has(self, word: str) -> bool:
         return word.lower() in self.words
 
@@ -211,6 +218,7 @@ class ExtraLexicon:
             return False
         if not ph or self.words.get(low) == ph:
             return False
+        self._merge()                     # another voice (phone /api/speak, voice notes) may have added words
         self.words[low] = ph
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.write_text("".join(f"{w} {p}\n" for w, p in sorted(self.words.items())), encoding="utf-8")

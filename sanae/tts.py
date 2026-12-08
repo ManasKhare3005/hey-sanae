@@ -159,6 +159,8 @@ class KokoroTTS:
     ({"af_heart": 0.7, "af_bella": 0.3}): a blend is written into the last slot of a copy of the
     voice table (data/kokoro-voices.bin)."""
 
+    style: tuple | None = None    # STYLES entry for the next lines (Speaker.set_emotion / night), as Piper
+
     def __init__(self, model_dir: str, voice="af_heart", speed: float = 1.0, threads: int = 4,
                  spellings: dict | None = None, soft: dict | None = None):
         import sherpa_onnx
@@ -270,12 +272,16 @@ class KokoroTTS:
                      f" (learned {', '.join(added)} from espeak for next time)" if added else "")
         with self._lock:
             tts = self.tts
-        audio = tts.generate(text, sid=self.sid, speed=self.speed)
+        # her emotion / the night voice: STYLES' speed is a length factor (> 1 slower) and pitch is
+        # applied by resampling, so the rate is pre-adjusted and pitch_shift brings the length back
+        # (Kokoro has no noise_scale: "lively" is Piper's only)
+        length, pitch, _lively, volume = self.style or STYLES["neutral"]
+        audio = tts.generate(text, sid=self.sid, speed=self.speed / max(length * pitch, 0.1))
         samples, sr = np.asarray(audio.samples, dtype=np.float32), audio.sample_rate
-        samples = trim_silence(samples, sr)
+        samples = pitch_shift(trim_silence(samples, sr), pitch)
         if self.soft is not None:
             samples = soften(samples, sr, **self.soft)
-        return samples, sr
+        return (samples * volume).astype(np.float32), sr
 
 
 def loudness_envelope(audio: np.ndarray, sr: int, rate: int = 60) -> list[float]:
@@ -422,7 +428,7 @@ def make_voice(cfg_tts):
         k = cfg_tts.get("kokoro") or {}
         try:
             voice = KokoroTTS(k.get("model_dir", "models/kokoro/kokoro-multi-lang-v1_0"), k.get("voice", "af_heart"),
-                              cfg_tts.get("speed", 1.0), k.get("threads", 4), cfg_tts.get("spellings"),
+                              k.get("speed", cfg_tts.get("speed", 1.0)), k.get("threads", 4), cfg_tts.get("spellings"),
                               cfg_tts.get("soft"))
             log.info("voice: Kokoro %s", voice.name)
             return voice

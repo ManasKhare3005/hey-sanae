@@ -79,6 +79,16 @@ foreach ($v in @("hfc_female/medium/en_US-hfc_female-medium", "hfc_male/medium/e
         if (-not (Test-Path $dest)) { Invoke-WebRequest -Uri "$base/$f" -OutFile $dest }
     }
 }
+# Kokoro v1.0 (her voice since 2026-12-07, af_heart; Piper above is the fallback)
+$kokoroDir = Join-Path $PSScriptRoot "models\kokoro\kokoro-multi-lang-v1_0"
+if (-not (Test-Path (Join-Path $kokoroDir "model.onnx"))) {
+    $kokoroArchive = Join-Path $env:TEMP "kokoro-multi-lang-v1_0.tar.bz2"
+    Invoke-WebRequest "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_0.tar.bz2" -OutFile $kokoroArchive
+    $kokoroParent = Split-Path $kokoroDir
+    New-Item -ItemType Directory -Force -Path $kokoroParent | Out-Null
+    tar -xjf $kokoroArchive -C $kokoroParent; Check "Extracting the Kokoro voice"
+    Remove-Item $kokoroArchive
+}
 Info "Voice ready."
 
 # 4. Wake word + speech-to-text models ------------------------------------------
