@@ -112,6 +112,8 @@ class Context:
         self.health = None     # health.Health: sleep / steps / heart rate the phone sends (off until enabled there)
         self.league_history = None   # league.LeagueHistory: recaps of the games she watched
         self.game_mode = None  # gamemode.GameMode: Valorant etc. running -> models unloaded, quiet
+        self.gpu_guard = None  # gpuguard.GpuGuard: another app needs the GPU -> she keeps off it
+        self.local_llm = None  # the Ollama client itself (llm may be Claude's mind in front of it)
         self.services = None   # services.Services: keeps Ollama and SearXNG running
         self.valorant_history = None   # valorant.ValorantHistory: recaps of the matches she kept score of
         self.routines = None   # routines.Routines: "goodnight", "study time", ... from config.yaml
@@ -222,6 +224,8 @@ def build(cfg, confirm, on_event, bus=None, approvals=None):
         llm = mind                              # Claude answers; the local model for secrets (claudemind.py)
     ctx = Context(cfg, llm)
     ctx.mind = mind
+    ctx.local_llm = local_llm
+    local_llm.yield_gpu = lambda: ctx.gpu_guard is not None and ctx.gpu_guard.busy
     if vis.get("enabled", True):
         from .vision import Vision
 
@@ -868,6 +872,30 @@ def start_game_mode(cfg, ctx, llm, bus, announcements):
         threading.Thread(target=llm.preload, args=(cfg.llm.fast_model,), daemon=True).start()
 
     return GameMode(lambda: running_game(games), on_start, on_end).start(float(gm.get("check_every_s", 5)))
+
+
+def start_gpu_guard(cfg, ctx, bus):
+    """Another app (a game, a training run) needs the GPU -> her models are unloaded and anything
+    local runs on the CPU until it's free again (gpuguard.py). Nothing is loaded back eagerly."""
+    gg = cfg.get("gpu_guard", {}) or {}
+    if not gg.get("enabled", True) or os.name != "nt":
+        return None
+    from .gpuguard import GpuGuard
+
+    def on_busy(usage):
+        if ctx.local_llm is not None:
+            ctx.local_llm.unload_all()
+        for part in (getattr(ctx, "stt", None), getattr(ctx, "speaker", None)):
+            release = getattr(part, "release_gpu", None)
+            if release is not None:
+                release()
+        bus.publish("gpu_guard", {"busy": True, "by": usage.by, "mb": usage.mb})
+
+    def on_free(usage):
+        bus.publish("gpu_guard", {"busy": False, "mb": usage.mb})
+
+    return GpuGuard(on_busy, on_free, busy_mb=int(gg.get("busy_mb", 1500)),
+                    busy_util=float(gg.get("busy_util", 35)), every_s=float(gg.get("check_every_s", 5))).start()
 
 
 def start_screen_time(cfg, ctx, bus, announcements, game_mode=None):
@@ -1622,6 +1650,7 @@ def run_voice(cfg, verbose: bool, tray: bool = False):
     league = start_league(cfg, ctx, announcements)
     valorant = start_valorant(cfg, ctx, announcements)
     ctx.game_mode = start_game_mode(cfg, ctx, llm, bus, announcements)
+    ctx.gpu_guard = start_gpu_guard(cfg, ctx, bus)
     from . import services
 
     services.listen(lambda state: bus.publish("services", state))

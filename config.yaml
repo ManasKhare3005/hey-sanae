@@ -262,6 +262,17 @@ game_mode:
   wake_after: true
   check_every_s: 5
 
+gpu_guard:
+  # Any other app that needs the NVIDIA GPU (a game, model training, Blender) -> Sanae keeps off it:
+  # her models are unloaded at once and anything local runs on the CPU until it's free again.
+  # Read from Windows' own per-process GPU counters (doesn't wake a sleeping GPU); her own
+  # processes and Ollama don't count. Busy = others hold busy_mb or keep it busy_util % busy,
+  # two checks in a row; free = three quiet checks.
+  enabled: true
+  busy_mb: 1500
+  busy_util: 35
+  check_every_s: 5
+
 valorant:
   # A one-line recap after each match ("GG, 13 to 9 on Ascent!", plus a rank change after
   # competitive), never during one. Read from the Riot Client's own presence on this laptop (map,
