@@ -444,6 +444,11 @@ code { font-family: var(--code); font-size: 0.9em; color: var(--accent); }
 .privacy-where { word-break: break-all; margin-top: 2px; }
 .vault-card { margin: 4px 0 18px; padding: 14px; border: 1px solid var(--line, rgba(34,211,238,.18)); border-radius: 12px; }
 .vault-add { margin: 10px 0; }
+.security-row { display: flex; gap: 8px; font-size: 13px; padding: 4px 0; line-height: 1.4; }
+.security-icon { width: 16px; flex: 0 0 16px; text-align: center; font-weight: 700; }
+.security-row.ok .security-icon { color: #4ade80; }
+.security-row.warn .security-icon { color: #fbbf24; }
+.security-row.fail .security-icon { color: #f87171; }
 .vault-card .list { margin-top: 8px; }
 
 /* accuracy */

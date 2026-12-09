@@ -12,6 +12,34 @@ SETUP_WAIT_S = 180
 
 def register(reg: ToolRegistry):
     ctx = reg.context
+
+    @reg.tool("How the last weekly security check went (secrets stored by mistake, open ports, plain files, "
+              "package issues). With run=true, start a new check now.",
+              params={"run": {"type": "boolean", "description": "true to run a check now"}}, required=[], direct=True)
+    def security_check(run: bool = False):
+        scan = getattr(ctx, "security", None)
+        if scan is None:
+            return "The security check is off."
+        if run:
+            if scan.running:
+                return "A security check is already running."
+            import threading
+
+            def go():
+                rep = scan.run()
+                say = getattr(ctx, "announce", None)
+                bad = rep["problems"]
+                line = (f"Security check done: {bad} thing{'s' if bad != 1 else ''} to look at, in the Privacy tab."
+                        if bad else "Security check done: nothing to worry about.")
+                if callable(say):
+                    say(line)
+                elif scan.notify:
+                    scan.notify(line)
+
+            threading.Thread(target=go, name="security-scan-now", daemon=True).start()
+            return "Running a security check now. It takes a few minutes; I'll tell you what I find."
+        return scan.spoken()
+
     vault = getattr(ctx, "vault", None)
     if vault is None:
         return

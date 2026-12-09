@@ -52,6 +52,20 @@ class WindowsStore:
                              "Persist": win32cred.CRED_PERSIST_LOCAL_MACHINE,
                              "Comment": "Sanae start-up secret (python -m sanae.credstore)"}, 0)
 
+    def written(self, name: str):
+        """When it was last saved (local time), or None."""
+        import datetime as dt
+
+        import pywintypes
+        import win32cred
+
+        try:
+            cred = win32cred.CredRead(PREFIX + name, win32cred.CRED_TYPE_GENERIC)
+        except pywintypes.error:
+            return None
+        when = cred.get("LastWritten")
+        return dt.datetime.fromtimestamp(when.timestamp()) if when is not None else None
+
     def delete(self, name: str):
         import pywintypes
         import win32cred
