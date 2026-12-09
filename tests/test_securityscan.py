@@ -56,3 +56,14 @@ def test_weekly_timing_and_only_new_problems_ping_the_phone():
     scan._tell({"findings": [warn]}, {"findings": [warn]})                       # same warning again: quiet
     scan._tell({"findings": [{**warn, "level": "fail"}]}, {"findings": [warn]})
     assert len(sent) == 2 and "Privacy tab" in sent[0]
+
+
+def test_dashboard_pages_are_not_cached():
+    from sanae.server import DIST
+    from tests.test_sanae import api_client
+
+    if not (DIST / "index.html").exists():
+        return
+    client, _ = api_client()
+    r = client.get("/")
+    assert r.status_code == 200 and r.headers.get("cache-control") == "no-cache"

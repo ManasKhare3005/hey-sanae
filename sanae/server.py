@@ -29,6 +29,17 @@ log = logging.getLogger(__name__)
 DIST = ROOT / "dashboard" / "dist"
 
 
+class FreshPages(StaticFiles):
+    """The .html pages are always checked again (the app's WebView kept showing a build from before
+    the vault and backup cards); the hashed files under assets/ can still be cached."""
+
+    async def get_response(self, path, scope):
+        resp = await super().get_response(path, scope)
+        if not path.startswith("assets/"):
+            resp.headers["Cache-Control"] = "no-cache"
+        return resp
+
+
 @dataclass
 class Runtime:
     """Everything the API needs from the running assistant."""
@@ -1115,7 +1126,7 @@ def create_app(rt: Runtime) -> FastAPI:
 
     # ----- the React app -----
     if (DIST / "index.html").exists():
-        app.mount("/", StaticFiles(directory=DIST, html=True), name="dashboard")
+        app.mount("/", FreshPages(directory=DIST, html=True), name="dashboard")
     else:
         @app.get("/", response_class=HTMLResponse)
         def placeholder():
