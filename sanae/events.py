@@ -22,6 +22,10 @@ class EventBus:
         self._ids = itertools.count(1)
 
     def publish(self, kind: str, data: dict | None = None):
+        if data and isinstance(data.get("text"), str) and kind in ("heard", "answer", "direct_reply"):
+            from .secrets_guard import redact      # a PIN said aloud isn't sent to every screen (phone, dashboard)
+
+            data = {**data, "text": redact(data["text"])}
         event = {"id": next(self._ids), "ts": time.time(), "kind": kind, "data": data or {}}
         with self._lock:
             if kind in ("stage", "level", "heartbeat", "status", "gpu", "mood"):

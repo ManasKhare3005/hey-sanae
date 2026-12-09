@@ -38,3 +38,6 @@ python-pptx>=1.0       # course material: slides
 python-docx>=1.1       # course material: Word files
 winocr>=0.0.13          # read my screen: Windows' built-in OCR
 winrt-Windows.Media.Control>=3.2 ; sys_platform == "win32"   # what song is playing (sanae/music.py)
+cryptography>=43                                               # the vault (sanae/vault.py)
+winrt-Windows.Security.Credentials>=3.2 ; sys_platform == "win32"   # vault: Windows Hello key
+winrt-Windows.Security.Cryptography>=3.2 ; sys_platform == "win32"
