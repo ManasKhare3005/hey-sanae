@@ -38,27 +38,30 @@ data class MailItem(val id: String, val sender: String, val subject: String, val
 fun MailCard(mail: List<MailItem>, onNotImportant: (MailItem) -> Unit) {
     val context = LocalContext.current
     Column(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        mail.take(5).forEach { m ->
-            Row(
+        mail.take(3).forEach { m ->
+            Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel)
                     .clickable(enabled = m.link.isNotBlank()) {
                         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(m.link))) }
-                    }.padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.Top,
+                    }.padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 4.dp),
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text(m.sender, color = Text1, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(m.summary.ifBlank { m.subject }, color = Text1, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 3,
-                         overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
-                    if (m.why.isNotBlank()) Text(m.why, color = Text2, fontSize = 11.sp, modifier = Modifier.padding(top = 3.dp))
+                // A blank sender used to leave an empty bold line above the summary
+                if (m.sender.isNotBlank()) Text(m.sender, color = Text1, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                                                lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(end = 8.dp))
+                Text(m.summary.ifBlank { m.subject }, color = Text1, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 3,
+                     overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp, end = 8.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(m.why, color = Text2, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1,
+                         overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Not important", color = Accent0, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold,
+                         modifier = Modifier.clip(RoundedCornerShape(50)).clickable { onNotImportant(m) }
+                             .padding(horizontal = 8.dp, vertical = 8.dp))
                 }
-                Spacer(Modifier.width(8.dp))
-                Text("Not important", color = Accent0, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                     modifier = Modifier.clip(RoundedCornerShape(50)).clickable { onNotImportant(m) }
-                         .padding(horizontal = 8.dp, vertical = 4.dp))
             }
         }
-        if (mail.size > 5) Text("and ${mail.size - 5} more on the laptop (Mail tab)", color = Text2, fontSize = 12.sp,
+        if (mail.size > 3) Text("and ${mail.size - 3} more on the laptop (Mail tab)", color = Text2, fontSize = 12.sp,
                                 modifier = Modifier.padding(start = 4.dp))
     }
 }
