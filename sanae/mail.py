@@ -104,6 +104,23 @@ def parse(raw: bytes, msgid: str = "", thread: str = "", flags: str = "", labels
                 message_id=msg.get("Message-ID", ""), body=body)
 
 
+def _assemble(data) -> bytes:
+    """The fetched parts as one message, header first: Gmail sends BODY[TEXT] BEFORE BODY[HEADER], and
+    gluing them in that order made every email parse with no sender, address or subject."""
+    header, rest = b"", []
+    for d in data:
+        if not isinstance(d, tuple):
+            continue
+        meta = d[0].decode(errors="replace") if isinstance(d[0], bytes) else str(d[0])
+        if re.search(r"BODY\[HEADER\]", meta):
+            header = d[1]
+        else:
+            rest.append(d[1])
+    if header and not header.endswith(b"\r\n\r\n"):
+        header = header.rstrip(b"\r\n") + b"\r\n\r\n"
+    return header + b"".join(rest)
+
+
 class GmailClient:
     def __init__(self, address: str, app_password: str, timeout: float = 20):
         self.address = address
@@ -124,7 +141,7 @@ class GmailClient:
             if typ != "OK" or not data or not isinstance(data[0], tuple):
                 continue
             meta = data[0][0].decode(errors="replace")
-            raw = b"".join(d[1] for d in data if isinstance(d, tuple))
+            raw = _assemble(data)
             msgid = re.search(r"X-GM-MSGID (\d+)", meta)
             thread = re.search(r"X-GM-THRID (\d+)", meta)
             labels = re.search(r"X-GM-LABELS \((.*?)\)", meta)

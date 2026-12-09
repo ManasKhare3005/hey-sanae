@@ -82,9 +82,11 @@ class MailSorter:
     def _load(self) -> dict:
         raw = self.ctx.memory.get(KV)
         try:
-            return json.loads(raw) if raw else {}
+            data = json.loads(raw) if raw else {}
         except ValueError:
             return {}
+        # Rows sorted before the header fix (no sender at all) were judged from garbled text: sort them again
+        return {k: v for k, v in data.items() if v.get("address") or v.get("sender") or v.get("by") == "you"}
 
     def _save(self, data: dict):
         cutoff = (dt.datetime.fromtimestamp(self.clock()) - dt.timedelta(days=KEEP_DAYS)).isoformat()

@@ -127,3 +127,22 @@ def test_teaching_a_sender_by_voice():
     assert reg.run("mail_sender", {"sender": "Ravi", "important": False}) == "Okay, I'll stop flagging mail from Ravi."
     assert s.verdict("ravi@gmail.com") is False and s._load()["4"]["important"] is False
     assert "haven't seen" in reg.run("mail_sender", {"sender": "Zed", "important": True})
+
+
+def test_header_comes_first_whatever_order_gmail_sends():
+    from sanae.mail import _assemble, parse
+
+    header = b"From: Prof. Lee <lee@asu.edu>\r\nSubject: Project deadline\r\n\r\n"
+    body = b"The project is now due Friday.\r\n"
+    data = [(b"1 (X-GM-MSGID 5 BODY[TEXT]<0> {32}", body), (b" BODY[HEADER] {60}", header), b")"]
+    m = parse(_assemble(data))
+    assert (m.sender, m.address, m.subject) == ("Prof. Lee", "lee@asu.edu", "Project deadline")
+    assert "due Friday" in m.snippet
+
+
+def test_rows_from_the_broken_parser_are_sorted_again():
+    s, sent, clock = make()
+    s.ctx.memory.set("mail:sorted", json.dumps({"9": {"sender": "", "address": "", "important": True, "date": "2026-12-09T19:00"},
+                                    "8": {"sender": "", "address": "", "important": False, "by": "you",
+                                          "date": "2026-12-09T19:00"}}))
+    assert set(s._load()) == {"8"}
