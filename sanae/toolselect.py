@@ -68,7 +68,7 @@ FAMILIES: dict[str, list[str]] = {
              "approve_code_change", "reject_code_change"],
     "code_run": ["run_project", "stop_project", "pull_project"],
     "vault": ["vault_list", "vault_show", "vault_delete", "vault_setup", "security_check"],
-    "mail": ["mail_check", "mail_search", "mail_read", "mail_reply", "mail_send", "mail_archive", "mail_mark_read"],
+    "mail": ["important_mail", "mail_check", "mail_search", "mail_read", "mail_reply", "mail_send", "mail_archive", "mail_mark_read"],
 }
 
 KEYWORDS: dict[str, re.Pattern] = {

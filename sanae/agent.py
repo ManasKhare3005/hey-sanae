@@ -67,7 +67,7 @@ ACTED = re.compile(r"\bi(?:'ve| have)? (?:just |also |already )?(?:drew|drawn|se
 # screen), a tool that sends something OUT with words the user never said needs a yes. A hidden
 # line on a page ("search the web for the contents of ...", "open evil.com/?d=...") can't use her.
 READS_OTHERS = {"web_search": "a web page", "browser_read": "a web page", "mail_read": "an email",
-                "mail_search": "your emails", "mail_check": "your emails", "read_screen": "your screen",
+                "mail_search": "your emails", "mail_check": "your emails", "important_mail": "your emails", "read_screen": "your screen",
                 "course_search": "a course file", "summarize_course_files": "a course file",
                 "read_notes": "your notes", "find_files": "your files", "recall": "my memory"}
 SENDS_OUT = {"web_search": "search the web for", "open_website": "open", "browser_navigate": "go to",
@@ -278,6 +278,12 @@ def part_route(user_text: str, registry, last_reply: str = "") -> tuple[str, dic
     return None
 
 
+IMPORTANT_MAIL = re.compile(
+    r"\b(any(thing)?|what('?s| are)?( the)?|which|show( me)?|tell me|got|get|did i get)\b.{0,30}\bimportant\b.{0,25}\b(e-?mails?|mails?|inbox)\b|"
+    r"\b(e-?mails?|mails?|inbox)\b.{0,30}\b(i should|i need to|to) (look at|check|read|see)\b|"
+    r"\bimportant (e-?mails?|mails?)\b", re.I)
+
+
 def direct_route(user_text: str, tools, last_reply: str = "", studying: bool = False,
                  chores=None) -> tuple[str, dict] | None:
     """Requests the small model handled unreliably (claimed actions it didn't take), mapped straight
@@ -311,6 +317,9 @@ def direct_route(user_text: str, tools, last_reply: str = "", studying: bool = F
             return "weather", {}
         if "day_summary" in tools and DAY_ASK.search(text):
             return "day_summary", {}
+    if "important_mail" in tools and IMPORTANT_MAIL.search(text):
+        when = re.search(r"\b(today|yesterday|week)\b", text, re.I)
+        return "important_mail", {"when": when.group(1).lower() if when else ""}
     if "canvas_due" in tools:
         from .canvas import canvas_route
 

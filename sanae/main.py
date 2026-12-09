@@ -134,6 +134,7 @@ class Context:
         self.dev = None        # devloop.DevLoop: changes to Sanae or a project, made by Claude Code on a branch
         self.vault = None      # vault.Vault: passwords / PINs behind Windows Hello
         self.security = None   # securityscan.SecurityScan: the weekly security check
+        self.mail_sorter = None  # mailsort.MailSorter: important / not, evening summary
         self.projects = None   # projects.Projects: the user's git repos, GitHub, what's running
         self.mail = None       # mail.GmailClient: the user's Gmail (app password in secrets.yaml)
         self.persona = None    # persona.Persona (persona.yaml): her name, character, notification lines
@@ -779,6 +780,17 @@ def start_initiative(cfg, ctx, llm, agent, bus, say, busy):
             return not busy() and not ctx.models_asleep and not game_in_front()
 
         ctx.learner = Learner(ctx, ctx.friend, llm, cfg.llm.fast_model, user, persona.name, can_learn, bus.publish).start()
+    mc = cfg.get("mail", {}) or {}
+    if getattr(ctx, "mail", None) is not None and ctx.memory is not None and mc.get("sorting", True):
+        from .mailsort import MailSorter
+
+        def can_sort() -> bool:
+            return not busy() and not ctx.models_asleep and not game_in_front()
+
+        # the LOCAL model only: your mail never goes to Claude
+        ctx.mail_sorter = MailSorter(ctx, getattr(ctx, "local_llm", None) or llm, cfg.llm.fast_model, bus.publish, can_sort,
+                                     senders=list(mc.get("important_senders") or []) + list(mc.get("alert_senders") or []),
+                                     summary_time=str(mc.get("summary_time", "21:00")), user=user).start()
     if getattr(ctx, "diary", None) is not None:
         from .diary import Writer
 
