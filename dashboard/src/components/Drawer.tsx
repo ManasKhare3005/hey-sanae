@@ -9,8 +9,9 @@ import NotesTab from "./NotesTab";
 import PhoneTab from "./PhoneTab";
 import PrivacyTab from "./PrivacyTab";
 import AccuracyTab from "./AccuracyTab";
+import MailTab from "./MailTab";
 
-export type Tab = "memory" | "about" | "diary" | "reminders" | "notes" | "phone" | "privacy" | "accuracy";
+export type Tab = "memory" | "about" | "diary" | "reminders" | "notes" | "phone" | "privacy" | "accuracy" | "mail";
 type Props = { open: Tab | null; onClose: () => void; onTab: (t: Tab) => void; revision: number };
 
 export default function Drawer({ open, onClose, onTab, revision }: Props) {
@@ -30,6 +31,7 @@ export default function Drawer({ open, onClose, onTab, revision }: Props) {
             <button className={open === "about" ? "active" : ""} onClick={() => onTab("about")}>♡ About you</button>
             <button className={open === "diary" ? "active" : ""} onClick={() => onTab("diary")}>❖ Diary</button>
             <button className={open === "reminders" ? "active" : ""} onClick={() => onTab("reminders")}>⏰ Reminders, todos & routine</button>
+            <button className={open === "mail" ? "active" : ""} onClick={() => onTab("mail")}>✉ Mail</button>
             <button className={open === "notes" ? "active" : ""} onClick={() => onTab("notes")}>✍ Notes</button>
             <button className={open === "phone" ? "active" : ""} onClick={() => onTab("phone")}>▯ Phone</button>
             <button className={open === "privacy" ? "active" : ""} onClick={() => onTab("privacy")}>⛨ Privacy</button>
@@ -43,6 +45,7 @@ export default function Drawer({ open, onClose, onTab, revision }: Props) {
         {open === "reminders" && <RemindersTab revision={revision} />}
         {open === "reminders" && <TodosSection revision={revision} />}
         {open === "reminders" && <RoutineSection revision={revision} />}
+        {open === "mail" && <MailTab revision={revision} />}
         {open === "notes" && <NotesTab revision={revision} />}
         {open === "phone" && <PhoneTab />}
         {open === "privacy" && <PrivacyTab />}

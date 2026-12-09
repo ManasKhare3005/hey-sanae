@@ -37,6 +37,7 @@ export default function App() {
         <BarTile icon="✦" tint="lavender" label="memory" value="what I know ›" onClick={() => setDrawer("memory")} />
         <BarTile icon="✎" tint="peach" label="notes" rec={!!sanae.recording} onClick={() => setDrawer("notes")}
           value={sanae.recording ? `● recording ${sanae.recording}` : "meetings & lectures ›"} />
+        <BarTile icon="✉" tint="butter" label="mail" value="important ›" onClick={() => setDrawer("mail")} />
         <BarTile icon="✓" tint="mint" label="accuracy" value="test results ›" onClick={() => setDrawer("accuracy")} />
         <BarTile icon="⛉" tint="accent" label="privacy" value="your data ›" onClick={() => setDrawer("privacy")} />
         <BarTile icon="☏" tint="mint" label="phone" value="pair ›" onClick={() => setDrawer("phone")} />

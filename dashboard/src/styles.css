@@ -492,3 +492,11 @@ code { font-family: var(--code); font-size: 0.9em; color: var(--accent); }
 .pair-box h1 { margin: 0; font-size: 26px; }
 .pair-box input { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line, #553); background: transparent; color: inherit; font: inherit; }
 .pair-code { font-family: "JetBrains Mono", monospace; font-size: 40px; letter-spacing: 4px; text-align: center; color: var(--accent, #ff9ec7); }
+
+/* important mail */
+.mail-filters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.mail-filters .chip.active { background: var(--accent, #ff9ec7); color: #2a1020; }
+.mail-row { align-items: flex-start; gap: 10px; }
+.mail-row.imp { border-left: 3px solid var(--accent, #ff9ec7); }
+.mail-summary { margin: 3px 0; font-size: 13.5px; line-height: 1.35; }
+.mail-actions { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }

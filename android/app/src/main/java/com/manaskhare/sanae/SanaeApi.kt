@@ -153,6 +153,10 @@ class SanaeApi(private val base: String, private val token: String) {
     suspend fun devJobs() = JSONArray(get("/api/dev/jobs"))
     suspend fun devDecide(id: Int, action: String) = JSONObject(post("/api/dev/jobs/$id/$action"))
     suspend fun appInfo() = JSONObject(get("/api/app/info"))
+    // Important mail, as the laptop sorted it (MailCard): sender, summary, why, Gmail link; never the text
+    suspend fun mail(days: Int = 1) = JSONObject(get("/api/mail/important?days=$days"))
+    suspend fun mailLabel(id: String, important: Boolean) =
+        JSONObject(post("/api/mail/${enc(id)}/label", JSONObject().put("important", important)))
     // Vault (Vault.kt): never a readable value, only items sealed to this phone's fingerprint key
     suspend fun vault(kid: String) = JSONObject(get("/api/vault?kid=${enc(kid)}"))
     suspend fun vaultLink(publicKey: String, name: String) =
