@@ -133,6 +133,7 @@ class Context:
         self.docnotes = None   # docnotes.DocNotes: study notes written from course files
         self.dev = None        # devloop.DevLoop: changes to Sanae or a project, made by Claude Code on a branch
         self.vault = None      # vault.Vault: passwords / PINs behind Windows Hello
+        self.security = None   # securityscan.SecurityScan: the weekly security check
         self.projects = None   # projects.Projects: the user's git repos, GitHub, what's running
         self.mail = None       # mail.GmailClient: the user's Gmail (app password in secrets.yaml)
         self.persona = None    # persona.Persona (persona.yaml): her name, character, notification lines
@@ -492,7 +493,15 @@ def start_backup(ctx):
     from .backup import make
 
     ctx.backup = make(ctx.cfg)
-    return ctx.backup.start() if ctx.backup is not None else None
+    started = ctx.backup.start() if ctx.backup is not None else None
+    if (ctx.cfg.get("security_scan", {}) or {}).get("enabled", True):
+        from .securityscan import SecurityScan
+
+        bus = getattr(ctx, "bus", None)
+        notify = (lambda text: bus.publish("nudge", {"text": text, "kind": "security"})) if bus is not None else None
+        game = lambda: bool(getattr(getattr(ctx, "game_mode", None), "active", False))   # noqa: E731
+        ctx.security = SecurityScan(ctx, notify=notify).start(blocked=game)
+    return started
 
 
 def start_digest(ctx, bus=None):

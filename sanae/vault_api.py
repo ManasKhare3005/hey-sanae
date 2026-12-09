@@ -92,6 +92,24 @@ def register(app: FastAPI, rt, local, local_only):
             raise HTTPException(404, "no such phone")
         return {"ok": True}
 
+    # ----- the weekly security check (securityscan.py) -----
+    @app.get("/api/security")
+    def security_report():
+        s = getattr(rt.ctx, "security", None)
+        return {"enabled": s is not None, "running": bool(s and s.running), "last": s.last() if s else None}
+
+    @app.post("/api/security/scan")
+    def security_scan(request: Request):
+        local_only(request)
+        s = getattr(rt.ctx, "security", None)
+        if s is None:
+            raise HTTPException(503, "the security check is off (security_scan.enabled in config.yaml)")
+        if not s.running:
+            import threading
+
+            threading.Thread(target=s.run, name="security-scan-now", daemon=True).start()
+        return {"ok": True, "running": True}
+
     @app.get("/api/vault/items/{iid}/sealed")
     def vault_sealed(iid: str, kid: str):
         box = vault().sealed_for(iid, kid)

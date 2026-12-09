@@ -77,6 +77,8 @@ export const api = {
   // The vault: names only; Show opens the laptop's Windows Hello window (the value never comes to this page)
   vault: () => call<VaultInfo>("/api/vault"),
   backup: () => call<{ latest: string | null; encrypted?: boolean; code_pending?: boolean; folder?: string }>("/api/backup"),
+  security: () => call<{ enabled: boolean; running: boolean; last: { at: string; findings: { level: "ok" | "warn" | "fail"; area: string; text: string }[]; problems: number } | null }>("/api/security"),
+  securityScan: () => call<{ ok: boolean }>("/api/security/scan", { method: "POST" }),
   backupShowCode: () => call<{ ok: boolean }>("/api/backup/show-code", { method: "POST" }),
   vaultSetup: () => call<{ ok: boolean; ready: boolean }>("/api/vault/setup", { method: "POST" }),
   vaultShow: (id: string) => call<{ ok: boolean }>(`/api/vault/show/${encodeURIComponent(id)}`, { method: "POST" }),
