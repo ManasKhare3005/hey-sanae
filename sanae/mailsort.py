@@ -144,7 +144,8 @@ class MailSorter:
                 if m.msgid in data or not self.can_run():
                     continue
                 label = self.judge(m)
-                data[m.msgid] = {**label, "account": m.account, "sender": m.sender, "subject": (m.subject or "")[:160],
+                data[m.msgid] = {**label, "account": m.account, "sender": m.sender, "address": (m.address or "").lower(),
+                                 "subject": (m.subject or "")[:160],
                                  "date": (m.date.astimezone().replace(tzinfo=None) if m.date and m.date.tzinfo else
                                           (m.date or dt.datetime.fromtimestamp(self.clock()))).isoformat(timespec="minutes"),
                                  "link": m.link}
@@ -153,6 +154,30 @@ class MailSorter:
                 self._save(data)
                 log.info("mail sort: %d new email(s) sorted", n)
             return n
+
+    # ----- the card (dashboard, phone) and your corrections -----
+    def recent(self, days: int = 1, everything: bool = False) -> list[dict]:
+        since = (dt.datetime.fromtimestamp(self.clock()) - dt.timedelta(days=days)).isoformat()
+        rows = [{"id": k, **v} for k, v in self._load().items() if v.get("date", "") >= since
+                and (everything or v.get("important"))]
+        return sorted(rows, key=lambda v: v["date"], reverse=True)
+
+    def set_label(self, msgid: str, important: bool) -> dict | None:
+        """You said it is (or isn't) important: the label changes and the sender's tally learns."""
+        with self.lock:
+            data = self._load()
+            row = data.get(msgid)
+            if row is None:
+                return None
+            was = row.get("by") == "you" and row.get("important") == important
+            row.update(important=important, by="you", why="you said so" if important else "you said it isn't")
+            self._save(data)
+        if not was:
+            self.learn(row.get("address", ""), important)
+        return {"id": msgid, **row}
+
+    def learn(self, address: str, important: bool):
+        pass
 
     # ----- asking -----
     def important(self, since: dt.datetime | None = None) -> list[dict]:

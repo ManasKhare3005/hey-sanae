@@ -1042,6 +1042,9 @@ def create_app(rt: Runtime) -> FastAPI:
     from . import devices_api
 
     devices_api.register(app, rt, local, local_only, COOKIE)
+    from . import mail_api
+
+    mail_api.register(app, rt)
 
     # ----- todo list (the phone and its widget keep a copy) -----
     def todos_store():

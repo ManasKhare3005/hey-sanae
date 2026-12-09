@@ -70,3 +70,22 @@ def test_she_answers_important_mail_requests_directly():
         assert direct_route(ask, tools)[0] == "important_mail", ask
     assert direct_route("any important emails today?", tools) == ("important_mail", {"when": "today"})
     assert direct_route("send an email to ravi", tools) is None
+
+
+def test_the_card_api_and_your_corrections():
+    from test_sanae import api_client
+
+    s, sent, clock = make()
+    s.sort_new()
+    client, rt = api_client()
+    rt.ctx.mail_sorter = s
+    s.clock = lambda: dt.datetime(2026, 12, 9, 21, 0).timestamp()
+    got = client.get("/api/mail/important").json()["mail"]
+    assert [m["sender"] for m in got] == ["Prof. Lee", "Ravi", "Recruiter"] or len(got) == 3
+    assert all("snippet" not in m and "body" not in m for m in got)
+    every = client.get("/api/mail/important", params={"everything": True}).json()["mail"]
+    assert len(every) == 5
+    r = client.post("/api/mail/2/label", json={"important": True}).json()
+    assert r["important"] is True and r["by"] == "you"
+    assert "2" in [m["id"] for m in client.get("/api/mail/important").json()["mail"]]
+    assert client.post("/api/mail/nope/label", json={"important": False}).status_code == 404

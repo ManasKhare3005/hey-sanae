@@ -130,6 +130,12 @@ fun TodayScreen(vm: MainViewModel) {
         if (link == Link.ONLINE) vm.quiet({ it.today() }) { today = it; vm.prefs.todayJson = it.toString(); vm.prefs.todayAt = System.currentTimeMillis() }
         if (refreshing) { delay(1200); refreshing = false }
     }
+    var mail by remember { mutableStateOf<List<MailItem>>(emptyList()) }
+    LaunchedEffect(refresh, link) {
+        if (link == Link.ONLINE) vm.quiet({ it.mail(1) }) { r ->
+            mail = r.optJSONArray("mail")?.let { a -> (0 until a.length()).map { MailItem.of(a.getJSONObject(it)) } }.orEmpty()
+        }
+    }
     val now = LocalDateTime.now()
     val reminders by produceList(rev) { db.reminders("status = 'pending'") }
     val events by produceList(rev) {
@@ -150,6 +156,8 @@ fun TodayScreen(vm: MainViewModel) {
         },
         refreshing = refreshing,
         onRefresh = { refreshing = true; refresh++; Sync.trigger(context, 0) },
+        mail = mail,
+        onNotImportant = { m -> mail = mail - m; vm.quiet({ it.mailLabel(m.id, false) }) },
     )
 }
 
@@ -157,13 +165,18 @@ fun TodayScreen(vm: MainViewModel) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TodayContent(plan: DayPlan, now: LocalDateTime, emotion: String, chores: List<LocalChore>, note: String = "",
-                 refreshing: Boolean = false, onRefresh: () -> Unit = {}) {
+                 refreshing: Boolean = false, onRefresh: () -> Unit = {}, mail: List<MailItem> = emptyList(),
+                 onNotImportant: (MailItem) -> Unit = {}) {
     var adding by remember { mutableStateOf(false) }
     var routine by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
         PullToRefreshBox(refreshing, onRefresh, Modifier.fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 110.dp)) {
                 item("head") { Header(plan, now, emotion, note) }
+                if (mail.isNotEmpty()) {
+                    item("mailhead") { SectionHead("Important mail", trailing = "${mail.size}") }
+                    item("mail") { MailCard(mail, onNotImportant) }
+                }
 
                 item("today") { SectionHead("On the clock") }
                 if (plan.allDay.isNotEmpty()) item("allday") { AllDay(plan.allDay) }
