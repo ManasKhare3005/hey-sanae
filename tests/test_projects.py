@@ -1,5 +1,6 @@
 """Code projects (projects.py), Claude changes in any project (devloop.py), and their voice tools."""
 import json
+import os
 import subprocess
 import sys
 import time
@@ -121,6 +122,7 @@ print(json.dumps({"type": "result", "result": "Added a hello file. Nothing else 
 
 
 @pytest.mark.skipif(not WINDOWS, reason="uses directory junctions and a .bat stand-in for claude")
+@pytest.mark.skipif(bool(os.environ.get("SANAE_SANDBOX")), reason="git push needs msys sh, which can't start at Low integrity")
 def test_claude_changes_a_project_on_a_branch_then_merge_and_push(tmp_path, monkeypatch):
     monkeypatch.setattr(devloop, "DATA", tmp_path / "data")
     monkeypatch.setattr(devloop, "JOBS_FILE", tmp_path / "data" / "jobs.json")
