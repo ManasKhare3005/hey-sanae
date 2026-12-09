@@ -76,6 +76,8 @@ export const api = {
   privacy: () => call<PrivacyCategory[]>("/api/privacy"),
   // The vault: names only; Show opens the laptop's Windows Hello window (the value never comes to this page)
   vault: () => call<VaultInfo>("/api/vault"),
+  backup: () => call<{ latest: string | null; encrypted?: boolean; code_pending?: boolean; folder?: string }>("/api/backup"),
+  backupShowCode: () => call<{ ok: boolean }>("/api/backup/show-code", { method: "POST" }),
   vaultSetup: () => call<{ ok: boolean; ready: boolean }>("/api/vault/setup", { method: "POST" }),
   vaultShow: (id: string) => call<{ ok: boolean }>(`/api/vault/show/${encodeURIComponent(id)}`, { method: "POST" }),
   vaultAdd: (label: string, value: string) =>

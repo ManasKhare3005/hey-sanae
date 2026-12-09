@@ -11,6 +11,7 @@ import logging
 import subprocess
 import threading
 import time
+from pathlib import Path
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -567,6 +568,19 @@ def create_app(rt: Runtime) -> FastAPI:
     def backup_status():
         b = getattr(rt.ctx, "backup", None)
         return b.status() if b is not None else {"enabled": False}
+
+    @app.post("/api/backup/show-code")
+    def backup_show_code(request: Request):
+        """The recovery code window on the laptop (Windows Hello first; never sent to the page)."""
+        local_only(request)
+        import subprocess
+        import sys as _sys
+
+        from .config import ROOT
+
+        exe = Path(_sys.executable).with_name("pythonw.exe")
+        subprocess.Popen([str(exe if exe.exists() else _sys.executable), "-m", "sanae.backup", "show-code"], cwd=str(ROOT))
+        return {"ok": True}
 
     @app.post("/api/backup")
     def backup_now():
