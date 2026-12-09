@@ -118,3 +118,71 @@ def test_saving_through_her_never_shows_the_value_to_the_model(tmp_path):
         assert "locker combo" in reg.run("vault_list", {})
     finally:
         V.open_window = V_open
+
+
+def _phone_open(priv, box):
+    import base64
+
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import padding
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    k = priv.decrypt(base64.b64decode(box["wk"]), padding.OAEP(mgf=padding.MGF1(hashes.SHA1()),
+                                                                algorithm=hashes.SHA256(), label=None))
+    return AESGCM(k).decrypt(base64.b64decode(box["nonce"]), base64.b64decode(box["ct"]), box["aad"].encode()).decode()
+
+
+def test_a_linked_phone_opens_items_itself_and_the_api_never_shows_a_value(tmp_path, monkeypatch):
+    import base64
+
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+    from tests.test_sanae import LOCAL, api_client
+
+    phone = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    der = phone.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
+    hello = FakeHello()
+    v = Vault(tmp_path / "vault.json", hello)
+    v.setup()
+    old = v.put("wifi password", "hunter2zz")
+
+    windows = []
+    monkeypatch.setattr(V, "open_window", lambda action, arg="": windows.append((action, arg)))
+    client, rt = api_client(token="t0k")
+    rt.ctx.vault = v
+    from fastapi.testclient import TestClient
+
+    remote = TestClient(client.app, client=("100.64.0.7", 5000), base_url="http://100.64.0.2:8765")
+    hdr = {"Authorization": "Bearer t0k"}
+
+    got = remote.post("/api/vault/link", json={"public_key": base64.b64encode(der).decode(), "name": "Pixel"}, headers=hdr).json()
+    assert got["code"] == V.link_code(der) and windows[-1] == ("link", got["kid"])
+    assert remote.get(f"/api/vault/items/{old['id']}/sealed", params={"kid": got["kid"]}, headers=hdr).status_code == 404
+    v.approve_link(got["kid"])                                 # the laptop window, after Hello
+    assert remote.get("/api/vault", params={"kid": got["kid"]}, headers=hdr).json()["linked"]
+    box = remote.get(f"/api/vault/items/{old['id']}/sealed", params={"kid": got["kid"]}, headers=hdr).json()
+    assert "hunter2zz" not in str(box) and _phone_open(phone, box) == "hunter2zz"   # sealed at link time
+
+    new = remote.post("/api/vault/items", json={"label": "bank pin", "value": "8812"}, headers=hdr).json()
+    box = remote.get(f"/api/vault/items/{new['id']}/sealed", params={"kid": got["kid"]}, headers=hdr).json()
+    assert _phone_open(phone, box) == "8812"                   # sealed for the phone as it's saved
+    assert "8812" not in str(client.get("/api/vault").json())
+
+    # the laptop-only buttons
+    assert remote.post(f"/api/vault/show/{new['id']}", headers=hdr).status_code == 403
+    assert remote.delete(f"/api/vault/items/{new['id']}", headers=hdr).status_code == 403
+    assert remote.delete(f"/api/vault/phones/{got['kid']}", headers=hdr).status_code == 403
+    assert client.post(f"/api/vault/show/{new['id']}").status_code == 200 and windows[-1] == ("show", new["id"])
+    assert client.delete(f"/api/vault/phones/{got['kid']}").status_code == 200
+    assert remote.get(f"/api/vault/items/{new['id']}/sealed", params={"kid": got["kid"]}, headers=hdr).status_code == 404
+    assert client.delete(f"/api/vault/items/{new['id']}").status_code == 200 and len(v.items()) == 1
+
+    # someone with only the token can ask to link, but it waits for the face at the laptop
+    thief = rsa.generate_private_key(public_exponent=65537, key_size=2048).public_key()
+    t = remote.post("/api/vault/link", json={"public_key": base64.b64encode(
+        thief.public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)).decode()}, headers=hdr).json()
+    assert remote.get(f"/api/vault/items/{old['id']}/sealed", params={"kid": t["kid"]}, headers=hdr).status_code == 404
+    with pytest.raises(VaultError):
+        Vault(tmp_path / "vault.json", FakeHello(b"not-the-owner")).approve_link(t["kid"])
+    assert remote.post("/api/vault/link", json={"public_key": "bm90IGEga2V5"}, headers=hdr).status_code == 400

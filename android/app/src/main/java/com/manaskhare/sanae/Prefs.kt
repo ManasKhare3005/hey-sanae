@@ -101,6 +101,9 @@ class Prefs(context: Context) {
     var homeEnabled: Boolean
         get() = sp.getBoolean("homeEnabled", false)
         set(v) = sp.edit().putBoolean("homeEnabled", v).apply()
+    var vaultKid: String              // this phone's key id in the laptop's vault ("" = not linked)
+        get() = sp.getString("vaultKid", "") ?: ""
+        set(v) = sp.edit().putString("vaultKid", v).apply()
     var homeSsid: String
         get() = sp.getString("homeSsid", "") ?: ""
         set(v) = sp.edit().putString("homeSsid", v).apply()

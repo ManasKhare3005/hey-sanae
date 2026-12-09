@@ -1,4 +1,4 @@
-import type { AboutData, DiaryData, DocsInfo, Fact, SanaeState, NoteDetail, NoteItem, NotesStatus, NotesLive, Pairing, PrivacyCategory, Reminder, RoutineTask, Todo, EvalData } from "./types";
+import type { AboutData, DiaryData, DocsInfo, Fact, SanaeState, NoteDetail, NoteItem, NotesStatus, NotesLive, Pairing, PrivacyCategory, VaultInfo, Reminder, RoutineTask, Todo, EvalData } from "./types";
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
@@ -74,6 +74,14 @@ export const api = {
   },
   evals: () => call<EvalData>("/api/evals"),
   privacy: () => call<PrivacyCategory[]>("/api/privacy"),
+  // The vault: names only; Show opens the laptop's Windows Hello window (the value never comes to this page)
+  vault: () => call<VaultInfo>("/api/vault"),
+  vaultSetup: () => call<{ ok: boolean; ready: boolean }>("/api/vault/setup", { method: "POST" }),
+  vaultShow: (id: string) => call<{ ok: boolean }>(`/api/vault/show/${encodeURIComponent(id)}`, { method: "POST" }),
+  vaultAdd: (label: string, value: string) =>
+    call<{ id: string; label: string; replaced: boolean }>("/api/vault/items", { method: "POST", body: JSON.stringify({ label, value }) }),
+  vaultDelete: (id: string) => call<{ ok: boolean }>(`/api/vault/items/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  vaultUnlink: (kid: string) => call<{ ok: boolean }>(`/api/vault/phones/${encodeURIComponent(kid)}`, { method: "DELETE" }),
   privacyDelete: (id: string) =>
     call<{ ok: boolean; message: string }>(`/api/privacy/delete/${id}`, { method: "POST", body: JSON.stringify({ confirm: id }) }),
   pair: () => call<Pairing>("/api/pair"),

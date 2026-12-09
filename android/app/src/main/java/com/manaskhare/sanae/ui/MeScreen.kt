@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Palette
@@ -69,7 +70,7 @@ import com.manaskhare.sanae.Sync
 
 /** Settings groups on the Me tab: key -> page title. */
 object MeGroups {
-    val ORDER = listOf("connection", "look", "phone", "health", "night", "noticing", "memory", "brain", "dev")
+    val ORDER = listOf("connection", "look", "phone", "health", "night", "noticing", "memory", "vault", "brain", "dev")
     fun title(key: String) = when (key) {
         "connection" -> "Connection"
         "look" -> "Look & voice"
@@ -78,6 +79,7 @@ object MeGroups {
         "night" -> "Night"
         "noticing" -> "Noticing"
         "memory" -> "Memory"
+        "vault" -> "Vault"
         "brain" -> "Her brain"
         "dev" -> "Changes & updates"
         else -> key
@@ -96,6 +98,7 @@ fun MeScreen(vm: MainViewModel, scanQr: () -> Unit) {
             null -> MeHome(vm) { page = it }
             "memory" -> MemoryScreen(vm) { page = null }
             "brain" -> BrainScreen(vm) { page = null }
+            "vault" -> VaultScreen(vm) { page = null }
             else -> SettingsScreen(vm, scanQr, group = p) { page = null }
         }
     }
@@ -126,7 +129,7 @@ fun MeHome(vm: MainViewModel, onOpen: (String) -> Unit) {
         attention = needs()
         onPauseOrDispose { }
     }
-    val rows = MeGroups.ORDER.filter { (it != "dev" && it != "brain") || paired }
+    val rows = MeGroups.ORDER.filter { (it != "dev" && it != "brain" && it != "vault") || paired }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 24.dp),
                verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item("head") {
@@ -174,6 +177,7 @@ fun MeHome(vm: MainViewModel, onOpen: (String) -> Unit) {
                 "noticing" -> Triple(Icons.Filled.Visibility, Butter, "Home Wi-Fi, apps, music, workouts")
                 "memory" -> Triple(Icons.Filled.Psychology, Lavender, "What she remembers, your notes")
                 "brain" -> Triple(Icons.Filled.AutoAwesome, Butter, "Lessons, aims, what Claude saw")
+                "vault" -> Triple(Icons.Filled.Lock, Mint, if (vm.prefs.vaultKid.isNotBlank()) "Passwords & PINs, opens with your fingerprint" else "Passwords & PINs: link this phone")
                 else -> Triple(Icons.Filled.Code, Mint, "Change $name, app updates")
             }
             GroupRow(MeGroups.title(k), sub, icon, color) { onOpen(k) }

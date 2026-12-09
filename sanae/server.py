@@ -975,6 +975,9 @@ def create_app(rt: Runtime) -> FastAPI:
     from . import us_api
 
     us_api.register(app, rt, stt, voice_wav)
+    from . import vault_api
+
+    vault_api.register(app, rt, local, local_only)
 
     # ----- todo list (the phone and its widget keep a copy) -----
     def todos_store():
