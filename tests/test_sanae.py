@@ -4842,9 +4842,10 @@ def test_open_file_asks_before_running_programs_and_never_opens_network_shares(t
     assert opened == [str(tmp_path / "notes.pdf")]
 
 
-def test_uploads_over_the_size_cap_are_refused_while_reading():
+def test_uploads_over_the_size_cap_are_refused_while_reading(tmp_path, monkeypatch):
     from sanae import server
 
+    monkeypatch.setattr(server, "ROOT", tmp_path)          # the accepted report goes to a temp log, not logs/
     client, rt = api_client()
     big = b"x" * (server.MAX_BODY + 1)
     assert client.post("/api/phone/crash", content=big).status_code == 413
