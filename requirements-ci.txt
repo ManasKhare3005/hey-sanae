@@ -18,3 +18,4 @@ python-pptx>=1.0
 scipy
 faster-whisper==1.2.1
 winocr>=0.0.13 ; sys_platform == "win32"
+cryptography>=43     # vault and encrypted backups
