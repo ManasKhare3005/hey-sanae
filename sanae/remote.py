@@ -114,9 +114,34 @@ def browser_ok(headers) -> bool:
     return headers.get("sec-fetch-site", "").lower() not in ("cross-site",)
 
 
-def is_local(client_host: str | None, headers) -> bool:
+# Programs that relay connections from elsewhere: an SSH -L tunnel, ngrok, cloudflared, socat, a
+# netsh portproxy (it runs inside svchost), Tailscale in TCP mode... They connect from 127.0.0.1
+# and can keep Host: 127.0.0.1, so loopback alone would call the far end "this laptop".
+FORWARDERS = {"ssh.exe", "sshd.exe", "plink.exe", "putty.exe", "kitty.exe", "ngrok.exe", "cloudflared.exe",
+              "socat.exe", "ncat.exe", "nc.exe", "nc64.exe", "frpc.exe", "chisel.exe", "bore.exe", "rathole.exe",
+              "tailscaled.exe", "svchost.exe", "iphlpsvc.exe", "ssh", "sshd", "ngrok", "cloudflared", "socat", "ncat",
+              "nc", "frpc", "chisel", "bore", "tailscaled"}
+
+
+def peer_program(client_port: int, server_port: int) -> str | None:
+    """The program at the other end of a loopback connection to us (lowercase exe name), if known."""
+    try:
+        import psutil
+
+        for c in psutil.net_connections("tcp"):
+            if c.laddr and c.raddr and c.laddr.port == client_port and c.raddr.port == server_port and c.pid:
+                return psutil.Process(c.pid).name().lower()
+    except Exception:
+        return None
+    return None
+
+
+def is_local(client_host: str | None, headers, client_port: int | None = None, server_port: int | None = None,
+             peer=peer_program) -> bool:
     if client_host not in LOOPBACK:
         return False
+    if client_port and server_port and peer(client_port, server_port) in FORWARDERS:
+        return False                               # a tunnel: the real caller is somewhere else
     if any(h in headers for h in PROXY_HEADERS):
         return False
     if not _loopback_name(headers.get("host", "127.0.0.1")):

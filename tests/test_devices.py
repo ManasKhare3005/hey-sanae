@@ -97,3 +97,13 @@ def test_the_client_finds_the_sanae_laptop_on_tailscale():
                        "b": {"HostName": "Max", "DNSName": "max.tail1234.ts.net."}}}
     assert pick_peer(status, "max") == "https://max.tail1234.ts.net"
     assert pick_peer(status, "desktop") is None
+
+
+def test_a_tunnel_on_this_laptop_is_not_this_laptop():
+    from sanae import remote
+
+    h = {"host": "127.0.0.1:8765"}
+    assert remote.is_local("127.0.0.1", h, 50001, 8765, peer=lambda c, s: "msedge.exe")
+    assert remote.is_local("127.0.0.1", h, 50001, 8765, peer=lambda c, s: None)        # unknown: as before
+    for tunnel in ("ssh.exe", "ngrok.exe", "cloudflared.exe", "svchost.exe", "tailscaled.exe"):
+        assert not remote.is_local("127.0.0.1", h, 50001, 8765, peer=lambda c, s, t=tunnel: t), tunnel
