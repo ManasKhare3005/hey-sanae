@@ -6,10 +6,15 @@ project's branch until the change is approved; pushing to GitHub is a separate, 
 
     request -> worktree on branch phone/<id> (data/dev-worktree, so the running Sanae and the
                main checkout are untouched) -> `claude -p` (edits allowed, shell limited to
-               tests/builds/read-only git) -> commit -> pytest -> npm build / gradle build
+               read-only git + tests/builds through sandbox.py) -> commit -> pytest -> dashboard build
             -> "ready" (phone shows summary, tests, Approve / Reject)
-    approve -> merge into main -> rebuild the dashboard -> publish the APK for the phone's
+    approve -> merge into main -> rebuild the dashboard -> build + publish the APK for the phone's
                Update button -> restart Sanae in background mode
+
+Everything that runs code Claude wrote before you approve (its own test runs, Sanae's test step,
+the dashboard build) runs boxed in: Low integrity, writes only inside the worktree, no secrets in
+its environment, a time limit (sandbox.py). Gradle can't run boxed, so the phone app is built only
+after the merge you approved.
 """
 from __future__ import annotations
 
@@ -26,6 +31,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Callable
 
+from . import sandbox
 from .config import ROOT
 
 log = logging.getLogger(__name__)
@@ -43,10 +49,13 @@ PROMPT = """Alex sent this change request for Sanae from the phone:
 \"\"\"{request}\"\"\"
 
 Implement it completely in this repository. Read CLAUDE.md first and follow its conventions.
-You are in a git worktree on the branch {branch}; work only here. The Python tests run with:
-  .venv/Scripts/python -m pytest -q
+You are in a git worktree on the branch {branch}; work only here. Tests and builds run boxed in
+(they can only write inside this folder). The Python tests run with exactly:
+  {tests}
 Add or update tests for what you change and make sure they pass. If you change the dashboard,
-check it builds with `npm run build` in dashboard/. Don't commit, push, touch secrets.yaml, or
+check it builds with exactly this, from dashboard/:
+  {build}
+Don't commit, push, touch secrets.yaml, or
 edit files outside this folder. If the request is unclear or unsafe, change nothing and explain.
 
 Finish with a short summary for a phone screen (2-5 plain sentences, no markdown): what you
@@ -65,20 +74,29 @@ and explain.
 Finish with a short summary she can read aloud (2-4 plain sentences, no markdown, no file paths):
 what you changed and anything Alex must do."""
 
+BUILD_BOXED = ["cmd", "/c", r"node_modules\.bin\tsc.cmd -b && node_modules\.bin\vite.cmd build --configLoader runner"]
+
+
+def run_boxed(cmd: list[str], cwd: Path, timeout: float = 900) -> tuple[int, str]:
+    """Tests and builds of a code job: Low integrity, clean environment (sandbox.py) on Windows."""
+    return sandbox.run(cmd, cwd, timeout=timeout) if os.name == "nt" else run(cmd, cwd, timeout=timeout)
+
+
+def boxed_line(cmd: list[str]) -> str:
+    return sandbox.shell_line(sandbox.boxed(cmd))
+
+
 ALLOWED_TOOLS = [
     "Read", "Edit", "Write", "Glob", "Grep", "TodoWrite",
     "Bash(git status*)", "Bash(git diff*)", "Bash(git log*)", "Bash(git show*)",
     "Bash(ls*)", "Bash(cat*)", "Bash(head*)", "Bash(tail*)", "Bash(grep*)", "Bash(find*)", "Bash(wc*)",
-    "Bash(npm run build*)", "Bash(cd dashboard && npm run build*)", "Bash(npx tsc*)",
-    "Bash(.venv/Scripts/python -m pytest*)", "Bash(.venv/Scripts/python.exe -m pytest*)",
+    "Bash(npx tsc --noEmit*)",
 ]
 PROJECT_TOOLS = [
     "Read", "Edit", "Write", "Glob", "Grep", "TodoWrite",
     "Bash(git status*)", "Bash(git diff*)", "Bash(git log*)", "Bash(git show*)",
     "Bash(ls*)", "Bash(cat*)", "Bash(head*)", "Bash(tail*)", "Bash(grep*)", "Bash(find*)", "Bash(wc*)",
-    "Bash(npm test*)", "Bash(npm run test*)", "Bash(npm run build*)", "Bash(npm run lint*)", "Bash(npx tsc*)",
-    "Bash(npx vitest*)", "Bash(npx jest*)", "Bash(python -m pytest*)", "Bash(pytest*)",
-    "Bash(.venv/Scripts/python -m pytest*)", "Bash(venv/Scripts/python -m pytest*)",
+    "Bash(npx tsc --noEmit*)",
     "Bash(gh issue view*)", "Bash(gh issue list*)", "Bash(gh pr view*)", "Bash(gh pr list*)", "Bash(gh run view*)",
 ]
 DENIED_TOOLS = ["Bash(git push*)", "Bash(git commit*)", "Bash(git reset*)", "Bash(git checkout*)", "Bash(rm *)",
@@ -168,6 +186,7 @@ def remove_worktree(path: Path = WORKTREE, repo: Path = ROOT):
             if (path / rel).exists():
                 raise RuntimeError(f"{path / rel} isn't a link; not deleting the work copy automatically")
     if path.exists():
+        run(["icacls", str(path), "/setintegritylevel", "M", "/q"], repo)     # the sandbox's mark
         run(["git", "worktree", "remove", "--force", str(path)], repo)
         shutil.rmtree(path, ignore_errors=True)
     run(["git", "worktree", "prune"], repo)
@@ -364,23 +383,24 @@ class DevLoop:
             if tests is None:
                 self._update(job, tests_ok=True, tests="no tests in this project")
             else:
-                self._step(job, "Running all tests")
-                code, out = run(tests, job.worktree, timeout=900)
+                self._step(job, "Running all tests (boxed in)")
+                code, out = run_boxed(tests, job.worktree, timeout=900)
                 tail = [l for l in out.strip().splitlines() if l.strip()] or ["(no output)"]
-                self._update(job, tests_ok=code == 0, tests=(tail[-1] if code == 0 else "\n".join(tail[-12:]))[:1500])
+                note = ("The tests tried to write outside their folder, so the sandbox stopped them:\n"
+                        if code != 0 and sandbox.blocked(out) else "")
+                self._update(job, tests_ok=code == 0, tests=(note + (tail[-1] if code == 0 else "\n".join(tail[-12:])))[:1500])
             if not job.is_sanae:
                 self._step(job, "Ready for your OK")
                 self._update(job, status="ready")
                 return
             self._update(job, status="building")
             if any(f.startswith("dashboard/") for f in changed):
-                self._step(job, "Building the dashboard")
-                code, out = run(["cmd", "/c", "npm", "run", "build"], WORKTREE / "dashboard", timeout=600)
+                self._step(job, "Building the dashboard (boxed in)")
+                code, out = run_boxed(BUILD_BOXED, WORKTREE / "dashboard", timeout=600)
                 if code != 0:
                     raise RuntimeError("dashboard build failed: " + out.strip()[-400:])
-            if any(f.startswith("android/") for f in changed):
-                self._step(job, "Building the phone app (a few minutes)")
-                self._build_apk(job)
+            # The phone app is built only after you approve: Gradle runs the build scripts with your full
+            # rights, and the sandbox can't hold Gradle (it writes all over ~/.gradle)
             self._update(job, status="ready")
             self._step(job, "Ready for your OK")
         except Exception as exc:
@@ -410,13 +430,16 @@ class DevLoop:
 
     def _run_claude(self, job: Job):
         self._step(job, "Claude is reading the code")
+        tests = test_command(job.path)
         if job.is_sanae:
-            prompt, allowed = PROMPT.format(request=job.request, branch=job.branch), ALLOWED_TOOLS
+            line, build = boxed_line(tests), boxed_line(BUILD_BOXED)
+            prompt = PROMPT.format(request=job.request, branch=job.branch, tests=line, build=build)
+            allowed = ALLOWED_TOOLS + [f"Bash({line}*)", f"Bash({build}*)"]
         else:
-            tests = test_command(job.path)
-            hint = f" (run them with exactly: {as_shell(tests)})" if tests else ""
+            line = boxed_line(tests) if tests else ""
+            hint = f" (they run boxed in; run them with exactly: {line})" if tests else ""
             prompt = PROJECT_PROMPT.format(request=job.request, branch=job.branch, project=job.project, tests=hint)
-            allowed = PROJECT_TOOLS + ([f"Bash({as_shell(tests)}*)"] if tests else [])
+            allowed = PROJECT_TOOLS + ([f"Bash({line}*)"] if tests else [])
         cmd = [self.claude, "-p", "--output-format", "stream-json", "--verbose",
                "--permission-mode", "acceptEdits", "--allowedTools", *allowed,
                "--disallowedTools", *DENIED_TOOLS]
@@ -479,17 +502,19 @@ class DevLoop:
             "-m", title, "-m", f"{job.request}\n\n{job.summary}", cwd=work)
         return files
 
-    def _build_apk(self, job: Job):
+    def _build_approved_apk(self, job: Job):
+        """After the merge: build the phone app from main and publish it for the app's Update button."""
         tools = Path("C:/max-android")
         env = {**os.environ, "JAVA_HOME": str(tools / "jdk17"), "ANDROID_HOME": str(tools / "sdk")}
-        code, out = run(["cmd", "/c", "gradlew.bat", "assembleRelease", "--console=plain"], WORKTREE / "android",
+        code, out = run(["cmd", "/c", "gradlew.bat", "assembleRelease", "--console=plain"], ROOT / "android",
                         timeout=1500, env=env)
-        if code != 0:
-            raise RuntimeError("phone app build failed: " + out.strip()[-500:])
-        built = WORKTREE / "android" / "app" / "build" / "outputs" / "apk" / "release" / "app-release.apk"
-        APK_DIR.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(built, APK_DIR / f"pending-{job.id}.apk")
-        self._update(job, apk=True)
+        built = ROOT / "android" / "app" / "build" / "outputs" / "apk" / "release" / "app-release.apk"
+        if code == 0 and built.exists():
+            APK_DIR.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(built, APK)
+            self._update(job, apk=True)
+        else:
+            log.warning("phone app build after merge failed: %s", out.strip()[-400:])
 
     def _cleanup(self, job: Job, delete_branch: bool):
         remove_worktree(job.worktree, job.path)
@@ -538,6 +563,8 @@ class DevLoop:
         pending = APK_DIR / f"pending-{job.id}.apk"
         if pending.exists():
             pending.replace(APK)
+        elif any(f.startswith("android/") for f in job.files):
+            threading.Thread(target=self._build_approved_apk, args=(job,), name="apk-build", daemon=True).start()
         self._update(job, status="merged", error="")
         if any(f.startswith("sanae/") or f == "config.yaml" for f in job.files):
             threading.Timer(2.0, self.restart).start()     # let the API answer first
