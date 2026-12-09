@@ -73,8 +73,10 @@ def register(reg: ToolRegistry):
             names = ", ".join(i["label"] for i in vault.items())
             return f"There's no {label} in the vault." + (f" It has: {names}." if names else "")
         if on_phone():
-            return (f"I only open the vault on the laptop for now, where I can check your face. "
-                    f"Your {item['label']} is safe in there.")
+            if vault.phones():
+                return f"Open the Vault in the app (Me, then Vault) and tap {item['label']}: it opens with your fingerprint."
+            return (f"Your {item['label']} is safe in the vault. To open it on your phone, link it once: "
+                    f"Me, then Vault, in the app.")
         V.open_window("show", item["id"])
         return f"Look at the camera: your {item['label']} will show on the laptop screen for 30 seconds."
 

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { PrivacyCategory } from "../types";
+import VaultCard from "./VaultCard";
 
 /** Everything Sanae keeps on this laptop: see it, export it, delete it. */
 export default function PrivacyTab() {
@@ -34,6 +35,7 @@ export default function PrivacyTab() {
         Everything below lives only on this laptop. Nothing is sent to a cloud service; the phone reaches it over your own
         Tailscale network. Export makes one zip (browser data, the phone token and secrets are left out).
       </p>
+      <VaultCard />
       <a className="btn primary privacy-export" href="/api/privacy/export" download>⤓ Export everything</a>
       {message && <div className="privacy-msg">{message}</div>}
       <div className="list">

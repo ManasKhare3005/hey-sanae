@@ -442,6 +442,9 @@ code { font-family: var(--code); font-size: 0.9em; color: var(--accent); }
 .privacy-row { align-items: center; gap: 14px; }
 .privacy-text { min-width: 0; flex: 1; }
 .privacy-where { word-break: break-all; margin-top: 2px; }
+.vault-card { margin: 4px 0 18px; padding: 14px; border: 1px solid var(--line, rgba(34,211,238,.18)); border-radius: 12px; }
+.vault-add { margin: 10px 0; }
+.vault-card .list { margin-top: 8px; }
 
 /* accuracy */
 .acc-head { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 6px 0 8px; }

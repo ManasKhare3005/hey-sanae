@@ -17,6 +17,13 @@ How it's locked:
   - A recovery code (shown once at setup) wraps the private key too, for a new laptop or a reset
     Windows: python -m sanae.vault recover.
 
+Phones (Settings -> Vault in the app): the phone makes an RSA key in its Android Keystore that only
+works after a fingerprint, and asks to be linked. The laptop shows a window with a 6-digit code
+(the same one the phone shows, from the key itself) and needs Windows Hello to approve; then every
+item is also sealed to that phone's key (RSA-OAEP -> AES-GCM), and new items are as they're saved.
+The phone fetches the sealed item and opens it itself after the fingerprint: the laptop never
+sends a readable value over the network, and the phone token alone opens nothing.
+
 The labels ("wifi password", "bank pin") are not secret: she can say what's in the vault.
 """
 from __future__ import annotations
@@ -89,6 +96,45 @@ def new_recovery_code() -> str:
 
 class VaultError(Exception):
     pass
+
+
+def key_id(der: bytes) -> str:
+    import hashlib
+
+    return hashlib.sha256(der).hexdigest()[:16]
+
+
+def link_code(der: bytes) -> str:
+    """6 digits from the phone's key: the phone shows the same, so a swapped key is noticed."""
+    import hashlib
+
+    return f"{int.from_bytes(hashlib.sha256(der).digest()[:4], 'big') % 1_000_000:06d}"
+
+
+def _rsa_public(public_b64: str):
+    from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
+    from cryptography.hazmat.primitives.serialization import load_der_public_key
+
+    try:
+        key = load_der_public_key(_unb64(public_b64))
+    except Exception as exc:
+        raise VaultError("That's not a phone key I can use.") from exc
+    if not isinstance(key, RSAPublicKey) or key.key_size < 2048:
+        raise VaultError("That's not a phone key I can use.")
+    return key
+
+
+# Android Keystore's RSA-OAEP: SHA-256, with MGF1 over SHA-1 (all it supports before Android 14)
+def _oaep():
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import padding
+
+    return padding.OAEP(mgf=padding.MGF1(algorithm=hashes.SHA1()), algorithm=hashes.SHA256(), label=None)
+
+
+def _seal_for_phone(public_b64: str, value: str, iid: str, label: str) -> dict:
+    k = os.urandom(32)
+    return {"wk": _b64(_rsa_public(public_b64).encrypt(k, _oaep())), **_seal(k, value.encode(), f"{iid}|{label}".encode())}
 
 
 class Vault:
@@ -203,18 +249,22 @@ class Vault:
             iid = old["id"] if old else uuid.uuid4().hex[:12]
             item = {"id": iid, "label": label, "created": dt.datetime.now().isoformat(timespec="seconds"),
                     "epk": _b64(eph_pub), **_seal(key, value.encode(), f"{iid}|{label}".encode())}
+            item["phones"] = {p["kid"]: _seal_for_phone(p["public"], value, iid, label) for p in data.get("phones", [])}
             data["items"] = [i for i in items if i["id"] != iid] + [item]
             self._save(data)
         return {"id": iid, "label": label, "replaced": bool(old)}
 
     def reveal(self, iid: str, recovery_code: str | None = None) -> tuple[str, str]:
         """(label, value). Needs Hello (or the recovery code): only the vault window process calls this."""
-        from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PublicKey
-
         item = next((i for i in self._load().get("items", []) if i["id"] == iid), None)
         if item is None:
             raise VaultError("That's not in the vault anymore.")
-        priv = self._private(recovery_code)
+        return self._decrypt(item, self._private(recovery_code))
+
+    @staticmethod
+    def _decrypt(item: dict, priv) -> tuple[str, str]:
+        from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PublicKey
+
         eph_pub = _unb64(item["epk"])
         key = _hkdf(priv.exchange(X25519PublicKey.from_public_bytes(eph_pub)), b"sanae-vault-item" + eph_pub)
         try:
@@ -222,6 +272,69 @@ class Vault:
         except Exception as exc:
             raise VaultError("That item didn't decrypt.") from exc
         return item["label"], value
+
+    # phones
+    def phones(self) -> list[dict]:
+        return [{"kid": p["kid"], "name": p.get("name", "phone"), "added": p.get("added", "")}
+                for p in self._load().get("phones", [])]
+
+    def request_link(self, public_b64: str, name: str) -> dict:
+        """A phone asks to be linked: kept as pending until the laptop window approves it with Hello."""
+        der = _unb64(public_b64)
+        _rsa_public(public_b64)                                   # must be a real RSA key
+        kid, code = key_id(der), link_code(der)
+        with self._lock:
+            data = self._load()
+            if not data.get("public"):
+                raise VaultError("The vault isn't set up yet: set it up on the laptop first.")
+            data["pending_link"] = {"kid": kid, "public": public_b64, "name": clean_label(name or "phone"),
+                                    "code": code, "at": dt.datetime.now().isoformat(timespec="seconds")}
+            self._save(data)
+        return {"kid": kid, "code": code}
+
+    def approve_link(self, kid: str):
+        """In the vault window, after the user checked the code: Hello, then seal every item for the phone."""
+        data = self._load()
+        pending = data.get("pending_link") or {}
+        if pending.get("kid") != kid:
+            raise VaultError("That link request isn't waiting anymore.")
+        priv = self._private()
+        sealed = {}
+        for item in data.get("items", []):
+            _, value = self._decrypt(item, priv)
+            sealed[item["id"]] = _seal_for_phone(pending["public"], value, item["id"], item["label"])
+        with self._lock:
+            data = self._load()
+            data["phones"] = [p for p in data.get("phones", []) if p["kid"] != kid] + [
+                {"kid": kid, "public": pending["public"], "name": pending["name"],
+                 "added": dt.datetime.now().isoformat(timespec="seconds")}]
+            for item in data.get("items", []):
+                if item["id"] in sealed:
+                    item.setdefault("phones", {})[kid] = sealed[item["id"]]
+            data.pop("pending_link", None)
+            self._save(data)
+
+    def cancel_link(self):
+        with self._lock:
+            data = self._load()
+            if data.pop("pending_link", None) is not None:
+                self._save(data)
+
+    def unlink(self, kid: str) -> bool:
+        with self._lock:
+            data = self._load()
+            before = len(data.get("phones", []))
+            data["phones"] = [p for p in data.get("phones", []) if p["kid"] != kid]
+            for item in data.get("items", []):
+                item.get("phones", {}).pop(kid, None)
+            self._save(data)
+            return len(data["phones"]) != before
+
+    def sealed_for(self, iid: str, kid: str) -> dict | None:
+        """What the phone gets: only openable with its fingerprint-locked key."""
+        item = next((i for i in self._load().get("items", []) if i["id"] == iid), None)
+        box = (item or {}).get("phones", {}).get(kid)
+        return {"id": iid, "label": item["label"], "aad": f"{iid}|{item['label']}", **box} if box else None
 
     def delete(self, iid: str) -> bool:
         with self._lock:
@@ -480,6 +593,12 @@ def _window(action: str, iid: str = "") -> int:
             root.after(8000, close)
             return
         result["code"] = 0
+        if action == "link":
+            title.config(text="Phone linked")
+            msg.config(text="It can open the vault now, after your fingerprint on it.", fg=DIM)
+            button("Close", close)
+            root.after(6000, close)
+            return
         if action == "setup":
             title.config(text="Vault ready. Your recovery code:")
             value_box.config(text=value, font=("Consolas", 13))
@@ -502,7 +621,10 @@ def _window(action: str, iid: str = "") -> int:
 
     def work():
         try:
-            if action == "setup":
+            if action == "link":
+                vault.approve_link(iid)
+                root.after(0, done, True)
+            elif action == "setup":
                 code = vault.setup()
                 root.after(0, done, True, "", code)
             else:
@@ -512,7 +634,32 @@ def _window(action: str, iid: str = "") -> int:
             log.warning("vault %s failed: %s", action, exc)
             root.after(0, done, False, "", "", str(exc) if isinstance(exc, VaultError) else "That didn't work.")
 
-    root.after(150, lambda: threading.Thread(target=work, daemon=True).start())
+    start = lambda: threading.Thread(target=work, daemon=True).start()   # noqa: E731
+    pending = vault._load().get("pending_link") or {}
+    if action == "link":
+        if pending.get("kid") != iid:
+            msg.config(text="That link request isn't waiting anymore.")
+            button("Close", close)
+        else:
+            title.config(text=f"Link “{pending.get('name', 'phone')}” to your vault?")
+            value_box.config(text=pending.get("code", ""))
+            msg.config(text="Only if your phone shows this same code. Then look at the camera.")
+
+            def approve():
+                for b in buttons.winfo_children():
+                    b.destroy()
+                msg.config(text="Look at the camera (Windows Hello).")
+                value_box.config(text="")
+                start()
+
+            def deny():
+                vault.cancel_link()
+                close()
+
+            button("It matches", approve)
+            button("Cancel", deny)
+    else:
+        root.after(150, start)
     root.mainloop()
     return result["code"]
 
@@ -529,7 +676,7 @@ if __name__ == "__main__":
     args = sys.argv[1:]
     if args[:1] == ["recover"]:
         sys.exit(_recover_cli())
-    if args[:1] in (["setup"], ["show"]):
+    if args[:1] in (["setup"], ["show"], ["link"]):
         sys.exit(_window(args[0], args[1] if len(args) > 1 else ""))
-    print("usage: python -m sanae.vault setup | show <id> | recover")
+    print("usage: python -m sanae.vault setup | show <id> | link <kid> | recover")
     sys.exit(2)

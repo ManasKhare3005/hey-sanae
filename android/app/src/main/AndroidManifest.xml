@@ -3,6 +3,7 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Home Wi-Fi: Android shows Wi-Fi names only with location permission; nothing about location is sent -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />

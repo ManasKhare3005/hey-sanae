@@ -153,6 +153,13 @@ class SanaeApi(private val base: String, private val token: String) {
     suspend fun devJobs() = JSONArray(get("/api/dev/jobs"))
     suspend fun devDecide(id: Int, action: String) = JSONObject(post("/api/dev/jobs/$id/$action"))
     suspend fun appInfo() = JSONObject(get("/api/app/info"))
+    // Vault (Vault.kt): never a readable value, only items sealed to this phone's fingerprint key
+    suspend fun vault(kid: String) = JSONObject(get("/api/vault?kid=${enc(kid)}"))
+    suspend fun vaultLink(publicKey: String, name: String) =
+        JSONObject(post("/api/vault/link", JSONObject().put("public_key", publicKey).put("name", name)))
+    suspend fun vaultSealed(id: String, kid: String) = JSONObject(get("/api/vault/items/${enc(id)}/sealed?kid=${enc(kid)}"))
+    suspend fun vaultAdd(label: String, value: String) =
+        JSONObject(post("/api/vault/items", JSONObject().put("label", label).put("value", value)))
     suspend fun download(path: String, to: java.io.File) = withContext(Dispatchers.IO) {
         http.newCall(request(path).get().build()).execute().use { res ->
             if (!res.isSuccessful) throw ApiError(res.code, "HTTP ${res.code}")

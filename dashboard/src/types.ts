@@ -92,3 +92,9 @@ export type EvalSummary = { at: string; n: number; tool_accuracy: number; full_a
   avg_prompt_tokens: number; model: string; categories: Record<string, { n: number; tool: number; full: number }>; file?: string };
 export type EvalResult = { category: string; say: string; called: string[]; tool_ok: boolean; args_ok: boolean; why: string; seconds: number };
 export type EvalData = { runs: (EvalSummary & { file: string })[]; latest: { summary: EvalSummary; results: EvalResult[] } | null };
+
+export interface VaultInfo {
+  ready: boolean;
+  items: { id: string; label: string; created: string }[];
+  phones: { kid: string; name: string; added: string }[];
+}
