@@ -36,10 +36,15 @@ PROXY_HEADERS = ("x-forwarded-for", "tailscale-user-login", "x-forwarded-host", 
 
 
 def load_token(path: str | Path = "data/phone_token.txt") -> str:
-    """The phone's access token: created once, kept in data/ (git-ignored)."""
+    """The phone's access token: created once. Kept in Windows Credential Manager (credstore.py);
+    elsewhere (tests, other systems) in data/ (git-ignored)."""
     p = Path(path)
     if not p.is_absolute():
         p = ROOT / p
+    from . import credstore
+
+    if credstore.available():
+        return credstore.phone_token(p, credstore.WindowsStore(), lambda: secrets.token_urlsafe(32))
     if p.exists():
         token = p.read_text(encoding="utf-8").strip()
         if len(token) >= 24:
