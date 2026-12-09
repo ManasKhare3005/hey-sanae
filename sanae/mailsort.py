@@ -26,6 +26,8 @@ import time
 log = logging.getLogger(__name__)
 KV = "mail:sorted"
 KV_DAY = "mail:summary_day"
+KV_SENDERS = "mail:senders"      # address -> {"imp": n, "not": n}: your corrections
+LEARN_AFTER = 2
 KEEP = 400
 KEEP_DAYS = 14
 
@@ -103,6 +105,9 @@ class MailSorter:
         text = f"{m.subject} {m.snippet}"
         if any(s in who for s in self.senders):
             return True, "from someone you flagged"
+        taught = self.verdict(m.address or "")
+        if taught is not None:
+            return taught, "you said they're important" if taught else "you said they aren't"
         if OTP.search(text):
             return False, "a sign-in code"
         if NO_REPLY.match(m.address or "") and BULK_WORDS.search(text):
@@ -176,8 +181,63 @@ class MailSorter:
             self.learn(row.get("address", ""), important)
         return {"id": msgid, **row}
 
+    def senders_said(self) -> dict:
+        try:
+            return json.loads(self.ctx.memory.get(KV_SENDERS) or "{}")
+        except ValueError:
+            return {}
+
+    def verdict(self, address: str) -> bool | None:
+        """What you've taught her about this sender: True / False after LEARN_AFTER times one way, else None."""
+        t = self.senders_said().get((address or "").lower())
+        if not t:
+            return None
+        imp, nope = t.get("imp", 0), t.get("not", 0)
+        if imp >= LEARN_AFTER and imp > nope:
+            return True
+        if nope >= LEARN_AFTER and nope > imp:
+            return False
+        return None
+
     def learn(self, address: str, important: bool):
-        pass
+        address = (address or "").lower()
+        if not address:
+            return
+        said = self.senders_said()
+        t = said.setdefault(address, {"imp": 0, "not": 0})
+        t["imp" if important else "not"] += 1
+        self.ctx.memory.set(KV_SENDERS, json.dumps(said))
+        v = self.verdict(address)
+        if v is None:
+            return
+        with self.lock:                                   # their other recent mail follows at once
+            data = self._load()
+            for row in data.values():
+                if row.get("address") == address and row.get("by") != "you":
+                    row.update(important=v, by="rule", why="you said they're important" if v else "you said they aren't")
+            self._save(data)
+
+    def teach(self, who: str, important: bool) -> str | None:
+        """'Emails from Ravi aren't important': the sender (by name or address, from sorted mail) is
+        set right away. Returns the address, or None if no sorted mail is from them."""
+        w = (who or "").lower().strip().removeprefix("emails from ").removeprefix("mail from ")
+        if not w:
+            return None
+        rows = sorted(self._load().values(), key=lambda r: r.get("date", ""), reverse=True)
+        hit = next((r for r in rows if w == r.get("address") or w in (r.get("sender") or "").lower()
+                    or w in (r.get("address") or "")), None)
+        if hit is None or not hit.get("address"):
+            return None
+        said = self.senders_said()
+        said[hit["address"]] = {"imp": LEARN_AFTER if important else 0, "not": 0 if important else LEARN_AFTER}
+        self.ctx.memory.set(KV_SENDERS, json.dumps(said))
+        self.learn(hit["address"], important)           # re-labels their recent mail too
+        return hit["address"]
+
+    def forget_sender(self, address: str):
+        said = self.senders_said()
+        if said.pop((address or "").lower(), None) is not None:
+            self.ctx.memory.set(KV_SENDERS, json.dumps(said))
 
     # ----- asking -----
     def important(self, since: dt.datetime | None = None) -> list[dict]:

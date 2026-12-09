@@ -89,3 +89,41 @@ def test_the_card_api_and_your_corrections():
     assert r["important"] is True and r["by"] == "you"
     assert "2" in [m["id"] for m in client.get("/api/mail/important").json()["mail"]]
     assert client.post("/api/mail/nope/label", json={"important": False}).status_code == 404
+
+
+def test_she_learns_a_sender_after_you_correct_her_twice():
+    s, sent, clock = make()
+    s.sort_new()
+    assert s._load()["4"]["important"] is True                 # Ravi, by the model
+    s.set_label("4", False)
+    assert s.verdict("ravi@gmail.com") is None                 # once isn't enough
+    s.set_label("4", False)                                    # same mail again: doesn't count twice
+    assert s.verdict("ravi@gmail.com") is None
+    INBOX.append(mail(6, "Ravi", "ravi@gmail.com", "game night?", "you in?"))
+    try:
+        s.sort_new()
+        assert s._load()["6"]["by"] == "model"
+        s.set_label("6", False)
+        assert s.verdict("ravi@gmail.com") is False
+        INBOX.append(mail(7, "Ravi", "Ravi@Gmail.com", "lunch", "free tomorrow?"))
+        prompts = len(s.llm.prompts)
+        s.sort_new()
+        row = s._load()["7"]
+        assert row["important"] is False and row["by"] == "rule" and len(s.llm.prompts) == prompts
+    finally:
+        del INBOX[5:]
+
+
+def test_teaching_a_sender_by_voice():
+    from types import SimpleNamespace
+
+    from sanae.tools import mail as mail_tools
+    from sanae.tools.registry import ToolRegistry
+
+    s, sent, clock = make()
+    s.sort_new()
+    reg = ToolRegistry(context=SimpleNamespace(mail=s.ctx.mail, mail_sorter=s))
+    mail_tools.register(reg)
+    assert reg.run("mail_sender", {"sender": "Ravi", "important": False}) == "Okay, I'll stop flagging mail from Ravi."
+    assert s.verdict("ravi@gmail.com") is False and s._load()["4"]["important"] is False
+    assert "haven't seen" in reg.run("mail_sender", {"sender": "Zed", "important": True})
