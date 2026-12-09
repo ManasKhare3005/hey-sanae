@@ -4,6 +4,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import logging
+
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -30,8 +32,18 @@ def load_config(path: str | Path | None = None) -> Section:
     # Private values (feed links, app passwords) live in secrets.yaml, which git ignores
     secrets = ROOT / "secrets.yaml"
     if secrets.exists():
+        from . import credstore
+
+        store = credstore.WindowsStore() if credstore.available() else None
+        if store is not None and path.resolve() == (ROOT / "config.yaml").resolve():
+            try:                                   # passwords move to Windows Credential Manager (credstore.py)
+                credstore.migrate(secrets, store)
+            except Exception as exc:
+                logging.getLogger(__name__).warning("couldn't move secrets to Credential Manager: %s", exc)
         with open(secrets, "r", encoding="utf-8") as f:
             data["secrets"] = yaml.safe_load(f) or {}
+        if store is not None:
+            data["secrets"] = credstore.resolve(data["secrets"], store)
     else:
         data.setdefault("secrets", {})
     if path.resolve() == (ROOT / "config.yaml").resolve():

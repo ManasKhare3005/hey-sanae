@@ -67,7 +67,7 @@ class Privacy:
             ("voice", "Voiceprint", "Numbers describing your voice for voice ID (no recordings)", str(self.voiceprint),
              "enrolled" if self.voiceprint.exists() else "not enrolled"),
             ("phone", "Phone pairing", "Deleting makes a new token: the phone must pair again", str(self.token_file),
-             "paired" if self.token_file.exists() else "not set up"),
+             "paired" if self.token_file.exists() or _stored_token() else "not set up"),
         ]
         if self.course_index is not None:
             cats.insert(5, ("course", "Course material index", "Text extracted from your course files (the files stay where they are)",
@@ -166,5 +166,15 @@ class Privacy:
             return "Deleted your voiceprint. Voice ID is off until you enrol again (run.bat --enroll-voice)."
         if category == "phone":
             self.token_file.unlink(missing_ok=True)
+            from . import credstore
+
+            if credstore.available():
+                credstore.WindowsStore().delete(credstore.TOKEN_NAME)
             return "Removed the phone token. Restart Sanae to make a new one, then pair the phone again."
         raise KeyError(category)
+
+
+def _stored_token() -> bool:
+    from . import credstore
+
+    return credstore.available() and bool(credstore.WindowsStore().get(credstore.TOKEN_NAME))
