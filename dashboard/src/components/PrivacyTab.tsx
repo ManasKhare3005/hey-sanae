@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { PrivacyCategory } from "../types";
 import VaultCard from "./VaultCard";
+import DevicesCard from "./DevicesCard";
+import { isRemote } from "../remote";
 import SecurityCard from "./SecurityCard";
 
 /** Everything Sanae keeps on this laptop: see it, export it, delete it. */
@@ -39,6 +41,7 @@ export default function PrivacyTab() {
         Tailscale network. Export makes one zip (browser data, the phone token and secrets are left out).
       </p>
       <VaultCard />
+      {!isRemote() && <DevicesCard />}
       <SecurityCard />
       {backup?.code_pending && (
         <div className="vault-card">

@@ -55,6 +55,41 @@ def load_token(path: str | Path = "data/phone_token.txt") -> str:
     return token
 
 
+def rotate_token(path: str | Path = "data/phone_token.txt") -> str:
+    """A new phone token (the phone has to pair again): 'Remove' on the Phone device."""
+    p = Path(path)
+    if not p.is_absolute():
+        p = ROOT / p
+    token = secrets.token_urlsafe(32)
+    from . import credstore
+
+    if credstore.available():
+        credstore.WindowsStore().put(credstore.TOKEN_NAME, token)
+    else:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(token, encoding="utf-8")
+    return token
+
+
+def bearer(headers) -> str:
+    auth = headers.get("authorization", "")
+    return auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+
+
+def same_site(headers) -> bool:
+    """For a cookie-signed request: the page that sent it is Sanae's own (its Origin is this host).
+    Cookies ride along on requests other sites trigger; a Bearer header never does."""
+    origin = headers.get("origin")
+    if origin is None:
+        return headers.get("sec-fetch-site", "same-origin").lower() in ("same-origin", "none")
+    try:
+        got = urlsplit(origin).netloc.lower()
+    except ValueError:
+        return False
+    hosts = {h.strip().lower() for h in (headers.get("x-forwarded-host", ""), headers.get("host", "")) if h}
+    return bool(got) and got in hosts
+
+
 def _loopback_name(host: str) -> bool:
     """'127.0.0.1:8765', 'localhost', '[::1]:8765' -> True; 'evil.example:8765' -> False."""
     host = (host or "").strip().lower()

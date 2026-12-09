@@ -4,6 +4,7 @@ import { api } from "../api";
 import type { Message } from "../types";
 import { clock, toolLabel } from "../format";
 import { FaceAvatar } from "./Face";
+import { isRemote, onTalking, talk } from "../remote";
 
 type Props = { messages: Message[]; connected: boolean; userName?: string; emotion: string };
 
@@ -13,6 +14,8 @@ export default function Conversation({ messages, connected, userName, emotion }:
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [talking, setTalking] = useState(false);
+  useEffect(() => onTalking(setTalking), []);
   const list = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -93,6 +96,12 @@ export default function Conversation({ messages, connected, userName, emotion }:
           disabled={!connected}
           aria-label="Command"
         />
+        {isRemote() && (
+          <button type="button" className={`btn ${talking ? "deny" : ""}`} disabled={!connected || busy}
+            title="Talk (Ctrl+Alt+Y in the Sanae client)" onClick={() => talk().catch((e) => setError(e instanceof Error ? e.message : "Mic didn't work"))}>
+            {talking ? "■ Send" : "🎤"}
+          </button>
+        )}
         <button className="btn primary" disabled={!connected || busy || !text.trim()}>Send</button>
       </form>
       {error && <div className="error-line">{error}</div>}

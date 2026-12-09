@@ -485,3 +485,10 @@ code { font-family: var(--code); font-size: 0.9em; color: var(--accent); }
 .todo-done { text-decoration: line-through; opacity: 0.5; }
 .list-meta { font-family: var(--mono, monospace); font-size: 11px; opacity: 0.6; text-transform: none; }
 .add-row select.field { flex: 0 0 auto; width: auto; }
+
+/* another device asking for a key */
+.pair-screen { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+.pair-box { max-width: 420px; width: 100%; padding: 28px; display: flex; flex-direction: column; gap: 14px; }
+.pair-box h1 { margin: 0; font-size: 26px; }
+.pair-box input { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line, #553); background: transparent; color: inherit; font: inherit; }
+.pair-code { font-family: "JetBrains Mono", monospace; font-size: 40px; letter-spacing: 4px; text-align: center; color: var(--accent, #ff9ec7); }

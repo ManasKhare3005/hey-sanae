@@ -50,6 +50,8 @@ class Runtime:
     info: dict = field(default_factory=dict)    # static facts: name, wake phrase, models...
     controls: Any = None                        # events.Controls (voice mode only)
     token: str = ""                             # phone token; "" = only this laptop may connect
+    devices: Any = None                         # devices.Devices: other devices' keys (old laptop...)
+    token_file: str = "data/phone_token.txt"
 
 
 class Text(BaseModel):
@@ -217,21 +219,48 @@ def create_app(rt: Runtime) -> FastAPI:
     def local(request) -> bool:
         return remote.is_local(request.client.host if request.client else None, request.headers)
 
+    COOKIE = "sanae_device"
+    OPEN_PATHS = ("/api/devices/request", "/api/ping")       # asking for a key needs no key
+
+    def device_of(request) -> dict | None:
+        """A device paired through the Privacy tab: Bearer key (apps), or the cookie the browser got
+        (only on requests from Sanae's own pages), or ?token= on the WebSocket."""
+        if rt.devices is None:
+            return None
+        websocket = request.scope.get("type") == "websocket"
+        key = remote.bearer(request.headers) or (request.query_params.get("token", "") if websocket else "")
+        if key:
+            return rt.devices.check(key)
+        cookie = request.cookies.get(COOKIE, "")
+        if cookie and (request.scope.get("method", "GET") in ("GET", "HEAD") and not websocket
+                       or remote.same_site(request.headers)):
+            return rt.devices.check(cookie)
+        return None
+
     def allowed(request) -> bool:
         websocket = request.scope.get("type") == "websocket"
-        return local(request) or bool(rt.token) and remote.token_ok(rt.token, request.headers,
-                                                                     request.query_params, allow_query=websocket)
+        if local(request):
+            return True
+        if rt.token and remote.token_ok(rt.token, request.headers, request.query_params, allow_query=websocket):
+            return True
+        dev = device_of(request)
+        if dev is not None:
+            request.scope.setdefault("state", {})["device"] = dev
+            return True
+        return False
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
         # The dashboard's static files hold nothing private; every API call does
-        if request.url.path.startswith("/api") and not allowed(request):
+        if request.url.path.startswith("/api") and request.url.path not in OPEN_PATHS and not allowed(request)                 and not request.url.path.startswith("/api/devices/request/"):
             return JSONResponse({"detail": "pair this device first (missing or wrong token)"}, 401)
         return await call_next(request)
 
     def source(request) -> str:
         if local(request):
             return "dashboard"
+        if (request.scope.get("state") or {}).get("device") is not None:
+            return "remote"                                   # the old laptop & co.: rules like the phone's
         # the watch talks through the phone app, which marks its requests
         return "watch" if request.headers.get("x-sanae-device", "").lower() == "watch" else "phone"
 
@@ -1003,6 +1032,9 @@ def create_app(rt: Runtime) -> FastAPI:
     from . import vault_api
 
     vault_api.register(app, rt, local, local_only)
+    from . import devices_api
+
+    devices_api.register(app, rt, local, local_only, COOKIE)
 
     # ----- todo list (the phone and its widget keep a copy) -----
     def todos_store():

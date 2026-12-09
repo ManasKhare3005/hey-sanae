@@ -1065,7 +1065,15 @@ def start_dashboard(cfg, ctx, bus, approvals, run_command, info, controls=None):
             from .remote import load_token
 
             token = load_token(phone.get("token_file", "data/phone_token.txt"))
-        server = serve(Runtime(ctx, bus, approvals, run_command, info, controls, token), host, port)
+        devices = None
+        if phone.get("enabled", True) and not os.environ.get("SANAE_LAB"):
+            from .devices import Devices
+
+            from .config import ROOT
+
+            devices = Devices(ROOT / "data" / "devices.json")
+        server = serve(Runtime(ctx, bus, approvals, run_command, info, controls, token, devices,
+                               phone.get("token_file", "data/phone_token.txt")), host, port)
         print(f"🖥  Dashboard: http://{host}:{port}")
         if ctx.phone_notes is not None and ctx.phone_notes.pending():
             ctx.phone_notes.start()               # recordings uploaded before a restart: carry on
@@ -1107,7 +1115,7 @@ def run_text(cfg, verbose: bool):
 
                 text, guest = split_guest(text, cfg.assistant.user_name)
             bus.publish("heard", {"text": text, "source": source, **({"guest": guest} if guest else {})})
-            set_origin("phone" if source in ("watch", "call") else source)   # the watch / a call: through the phone
+            set_origin("phone" if source in ("watch", "call", "remote") else source)   # the watch / a call: through the phone
             try:
                 reply = agent.handle(text, guest=guest)
             finally:
@@ -1464,7 +1472,7 @@ def run_voice(cfg, verbose: bool, tray: bool = False):
 
                 text, guest = split_guest(text, cfg.assistant.user_name)
             bus.publish("heard", {"text": text, "source": source, **({"guest": guest} if guest else {})})
-            set_origin("phone" if source in ("watch", "call") else source)   # the watch / a call: through the phone
+            set_origin("phone" if source in ("watch", "call", "remote") else source)   # the watch / a call: through the phone
             try:
                 reply = agent.handle(text, guest=guest)
             finally:
