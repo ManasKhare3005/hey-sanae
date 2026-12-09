@@ -76,6 +76,12 @@ export const api = {
   privacy: () => call<PrivacyCategory[]>("/api/privacy"),
   // The vault: names only; Show opens the laptop's Windows Hello window (the value never comes to this page)
   vault: () => call<VaultInfo>("/api/vault"),
+  // Devices that may use Sanae from elsewhere (laptop only)
+  devices: () => call<{ devices: { id: string; name: string; kind: string; last_seen?: number; legacy?: boolean }[];
+    requests: { id: string; name: string; code: string; ip: string; status: string }[] }>("/api/devices"),
+  deviceApprove: (id: string) => call<{ ok: boolean }>(`/api/devices/request/${encodeURIComponent(id)}/approve`, { method: "POST" }),
+  deviceDeny: (id: string) => call<{ ok: boolean }>(`/api/devices/request/${encodeURIComponent(id)}/deny`, { method: "POST" }),
+  deviceRemove: (id: string) => call<{ ok: boolean; repair?: boolean }>(`/api/devices/${encodeURIComponent(id)}`, { method: "DELETE" }),
   backup: () => call<{ latest: string | null; encrypted?: boolean; code_pending?: boolean; folder?: string }>("/api/backup"),
   security: () => call<{ enabled: boolean; running: boolean; last: { at: string; findings: { level: "ok" | "warn" | "fail"; area: string; text: string }[]; problems: number } | null }>("/api/security"),
   securityScan: () => call<{ ok: boolean }>("/api/security/scan", { method: "POST" }),
