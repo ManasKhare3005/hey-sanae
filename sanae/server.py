@@ -217,7 +217,14 @@ def create_app(rt: Runtime) -> FastAPI:
     speech = {"tts": None, "lock": threading.Lock()}
 
     def local(request) -> bool:
-        return remote.is_local(request.client.host if request.client else None, request.headers)
+        cached = (request.scope.get("state") or {}).get("local")
+        if cached is not None:
+            return cached
+        server = request.scope.get("server") or (None, None)
+        yes = remote.is_local(request.client.host if request.client else None, request.headers,
+                              request.client.port if request.client else None, server[1])
+        request.scope.setdefault("state", {})["local"] = yes
+        return yes
 
     COOKIE = "sanae_device"
     OPEN_PATHS = ("/api/devices/request", "/api/ping")       # asking for a key needs no key
