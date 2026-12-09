@@ -97,6 +97,22 @@ FACTS = re.compile(r"\b\d{1,2}(?::\d\d)?\s?[AP]M\b|\b(?:January|February|March|A
                    r"September|October|November|December)\s+\d{1,2}\b|\b\d+(?:[.,]\d+)?%?", re.I)
 # Requests that may need several tool steps; don't short-cut these after the first tool
 COMPOUND = re.compile(r"\b(and|then|also|after that|plus)\b", re.I)
+# Requests for an action or for the user's own data. With her persona prompt the 4b model answered
+# these in character without calling anything ("Spotify's open!") about 2 times in 3 (2026-12-09
+# eval: 33% right tool vs 95% with the plain prompt), so the tool is picked with the plain prompt.
+REQUEST = re.compile(
+    r"^\W*(?:(?:hey|ok|okay|yo)\s+\w+[,!]?\s+)?(?:please\s+|can you\s+|could you\s+|would you\s+|will you\s+|"
+    r"i need you to\s+|i want you to\s+)*"
+    r"(?:open|close|quit|launch|start|stop|set|turn|mute|unmute|skip|pause|resume|play|take|search|google|look up|"
+    r"find|show|read|check|remind|add|put|schedule|cancel|delete|remove|clear|call|text|message|email|send|reply|"
+    r"archive|summari[sz]e|make (?:notes|a note|one summary)|note|save|go to|navigate|take me|wake me|lock|"
+    r"shut down|restart|run|record|translate|copy|paste|type|click|scroll|go back|refresh|download|switch)\b"
+    r"|\b(?:my|the) (?:calendar|reminders?|schedule|notes|inbox|e-?mails?|mail|battery|laptop|phone|next class|"
+    r"classes|assignments?|to-?do|todos|grocery|playlist)\b"
+    r"|\b(?:course material|course files|slides|lecture|handout|professor|syllabus|reminders do i have|"
+    r"e-?mails? from|mail from|this song|this track)\b"
+    r"|\b(?:latest|news|who won|weather|score|price of|how much (?:is|does))\b"
+    r"|\b(?:what did i miss|do i have anything|anything planned|what's on my|whats on my)\b", re.I)
 # Replies that claim an action; if the matching tool wasn't called, nothing really happened
 CLAIMS = {
     "forget": re.compile(r"\b(i('ve| have)? (forgotten|forgot|deleted|removed)|forgotten)\b", re.I),
@@ -282,6 +298,14 @@ IMPORTANT_MAIL = re.compile(
     r"\b(any(thing)?|what('?s| are)?( the)?|which|show( me)?|tell me|got|get|did i get)\b.{0,30}\bimportant\b.{0,25}\b(e-?mails?|mails?|inbox)\b|"
     r"\b(e-?mails?|mails?|inbox)\b.{0,30}\b(i should|i need to|to) (look at|check|read|see)\b|"
     r"\bimportant (e-?mails?|mails?)\b", re.I)
+# "emails from Ravi aren't important" / "always tell me about mail from Professor Lee"
+MAIL_SENDER = re.compile(
+    r"^\W*(?:(?P<always>always (?:tell|show|ping) me about|never (?:tell|show|ping) me about|ignore)\s+)?"
+    r"(?:all\s+)?(?:e-?mails?|mails?) from (?P<who>[\w.@' -]{2,40}?)"
+    r"(?:\s+(?P<verdict>(?:are|is)(?: always)? (?:important|not important)|(?:aren'?t|isn'?t|are never) important|"
+    r"don'?t matter|matter))?\W*$", re.I)
+SECURITY_ASK = re.compile(r"\b(am i|is (my|this) (laptop|computer|pc|setup)) (secure|safe)\b|"
+                          r"\b(run|do|start)( a| the)? security (check|scan)\b|\bsecurity (check|scan|report)\b", re.I)
 
 
 def direct_route(user_text: str, tools, last_reply: str = "", studying: bool = False,
@@ -313,7 +337,10 @@ def direct_route(user_text: str, tools, last_reply: str = "", studying: bool = F
 
         if ASK.search(text):
             return "morning_briefing", {}
-        if "weather" in tools and WEATHER_ASK.search(text):
+        # the weather tool only knows home: "weather in Austin" goes to the model (web search)
+        elsewhere = re.search(r"\b(?:in|at|for|near)\s+(?!(?:the|this|my|here|home|today|tonight|tomorrow|now|"
+                              r"a bit|an? hour|morning|afternoon|evening|the weekend|tempe)\b)[a-z]", text, re.I)
+        if "weather" in tools and WEATHER_ASK.search(text) and not elsewhere:
             return "weather", {}
         if "day_summary" in tools and DAY_ASK.search(text):
             return "day_summary", {}
@@ -322,6 +349,12 @@ def direct_route(user_text: str, tools, last_reply: str = "", studying: bool = F
 
         if UNDO.match(text):
             return "undo_last", {}
+    if "mail_sender" in tools and (m := MAIL_SENDER.search(text)) and (m.group("always") or m.group("verdict")):
+        said = (m.group("always") or m.group("verdict") or "").lower()
+        return "mail_sender", {"sender": m.group("who").strip(),
+                               "important": not re.search(r"\b(never|ignore|not|aren'?t|isn'?t|don'?t)\b", said)}
+    if "security_check" in tools and SECURITY_ASK.search(text):
+        return "security_check", {"run": bool(re.search(r"\b(run|do|start)\b", text, re.I))}
     if "important_mail" in tools and IMPORTANT_MAIL.search(text):
         when = re.search(r"\b(today|yesterday|week)\b", text, re.I)
         return "important_mail", {"when": when.group(1).lower() if when else ""}
@@ -444,6 +477,7 @@ class Agent:
         self.tool_selector = tool_selector    # toolselect.ToolSelector: only the tools a request needs
         self.busy = False                     # answering right now (the summary waits)
         self.in_character = in_character     # with a persona: tool results are said in her words
+        self.plain_pick = True                # action requests pick their tool with the plain prompt (REQUEST)
         self.recall = recall          # relevant saved facts for a request (memory), or None
         self.on_turn = on_turn        # called after each turn: (user_text, answer, tools used)
         self.persona = persona        # persona.Persona: her character, tags in replies; None = plain assistant
@@ -455,8 +489,8 @@ class Agent:
         self.after_reply = None       # (user_text, answer) -> a sentence to add, or None (comfort.py)
         self.guests = None            # guests.Guests: messages typed as "... ~Name" are from someone else
 
-    def _system(self) -> dict:
-        if self.persona is not None:
+    def _system(self, persona: bool = True) -> dict:
+        if self.persona is not None and persona:
             content = self.persona.prompt(self.user_name) + "\n" + PERSONA_RULES.format(user=self.user_name)
         else:
             content = SYSTEM_PROMPT.format(name=self.name, user=self.user_name)
@@ -614,13 +648,19 @@ class Agent:
                 result = self._run_call(name, args, model)
                 messages.append({"role": "tool", "content": result, "tool_name": name})
                 answer = "Okay, I won't." if result == DECLINED else result
+            acting = (not route and visitor is None and self.persona is not None and self.plain_pick
+                      and bool(REQUEST.search(user_text)))
             for step in range(0 if route else self.max_steps):
                 self.on_event("thinking", {"model": model, "step": step})
                 stream = self._stream_for(on_text, user_text, messages[turn_start:])
                 if stream is not None:
                     stream(None)
                 try:
-                    reply = self.llm.chat(model, messages, tools, **({"on_text": stream} if stream else {}))
+                    reply = None
+                    if step == 0 and acting:
+                        reply = self._pick_tool(model, messages, tools)
+                    if reply is None:
+                        reply = self.llm.chat(model, messages, tools, **({"on_text": stream} if stream else {}))
                 except OllamaError as exc:
                     if "context" not in str(exc) or turn_start <= 1:
                         raise
@@ -800,6 +840,18 @@ class Agent:
             if tool not in called and tool in self.registry.tools and pattern.search(user_text):
                 return None
         return on_text
+
+    def _pick_tool(self, model: str, messages: list[dict], tools):
+        """First step of an action request, with the plain assistant prompt in place of her
+        character sheet: the reply if it calls a tool (its words dropped: she reacts afterwards,
+        in character), else None so she answers as usual."""
+        plain = {"role": "system", "content": self._system(persona=False)["content"]}
+        reply = self.llm.chat(model, [plain, *messages[1:]], tools)
+        if not reply.tool_calls:
+            return None
+        log.info("tool picked with the plain prompt: %s", [c.name for c in reply.tool_calls])
+        reply.content = ""
+        return reply
 
     def _in_her_words(self, model: str, messages: list[dict], tools, plain: str) -> str | None:
         """The tool's plain result ("Okay, I'll remind you tomorrow at 7 PM: study.") said the way she

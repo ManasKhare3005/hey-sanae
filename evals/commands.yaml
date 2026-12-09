@@ -127,6 +127,24 @@ mail:
       - {say: "check my inbox", expect: mail_check}
       - {say: "archive the one from canvas", expect: mail_archive}
   - {say: "email jane smith that i'll miss class tomorrow", expect: mail_send}
+  - {say: "any important emails today?", expect: important_mail, args: {when: today}}
+  - {say: "what mail do i need to look at", expect: important_mail}
+  - {say: "did i get anything important in my inbox", expect: important_mail}
+  - {say: "emails from ravi aren't important", expect: mail_sender, args: {sender: ravi, important: "false"}}
+  - {say: "always tell me about mail from professor lee", expect: mail_sender, args: {sender: lee, important: "true"}}
+
+vault_and_security:
+  - {say: "what's in my vault", expect: vault_list}
+  - {say: "show my wifi password", expect: vault_show, args: {label: wifi}}
+  - {say: "save my wifi password in the vault: hunter2", expect: vault_save}
+  - {say: "delete my netflix pin from the vault", expect: vault_delete, args: {label: netflix}}
+  - {say: "run a security check", expect: security_check}
+  - {say: "am i secure?", expect: security_check}
+
+undo_and_lists:
+  - {say: "undo that", expect: undo_last}
+  - {say: "oops, put it back", expect: undo_last}
+  - {say: "clear my whole todo list", expect: clear_todos, args: {which: all}}
 
 time:
   - {say: "what time is it", expect: [get_datetime, none]}

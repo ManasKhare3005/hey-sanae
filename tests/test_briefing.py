@@ -121,7 +121,8 @@ def test_weather_and_day_questions_skip_the_model():
         assert direct_route(text, tools) == ("weather", {}), text
     assert direct_route("what does my day look like?", tools) == ("day_summary", {})
     assert direct_route("what's the weather in Tokyo?", {"day_summary": 1}) is None     # no local weather tool
-    assert direct_route("how cold is it in space?", tools) == ("weather", {})           # known: still local
+    assert direct_route("how cold is it in space?", tools) is None                      # somewhere else: the model
+    assert direct_route("what's the weather in Austin?", tools) is None
 
 
 def test_day_summary_mail_wording():
