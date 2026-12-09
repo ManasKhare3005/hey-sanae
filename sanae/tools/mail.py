@@ -51,6 +51,25 @@ def register(reg: ToolRegistry):
         params={"when": {"type": "string", "description": "today, yesterday or week (default: since yesterday)"}},
         required=[], direct=True)
     def important_mail(when: str = ""):
+        return _important(when)
+
+    @reg.tool(
+        "Teach her which senders matter: 'emails from Ravi aren't important', 'always tell me about mail from "
+        "Professor Lee'. Only for someone whose mail she has already sorted.",
+        params={"sender": {"type": "string", "description": "Name or address, e.g. 'Ravi'"},
+                "important": {"type": "boolean"}},
+        required=["sender", "important"], direct=True)
+    def mail_sender(sender: str, important: bool = True):
+        sorter = getattr(ctx, "mail_sorter", None)
+        if sorter is None:
+            return "I'm not sorting your email (mail sorting is off)."
+        address = sorter.teach(sender, bool(important))
+        if address is None:
+            return f"I haven't seen any email from {sender} lately, so I can't tell who that is yet."
+        return (f"Got it: mail from {sender} is always important now." if important else
+                f"Okay, I'll stop flagging mail from {sender}.")
+
+    def _important(when: str = ""):
         import datetime as dt
 
         sorter = getattr(ctx, "mail_sorter", None)
