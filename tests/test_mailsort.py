@@ -146,3 +146,12 @@ def test_rows_from_the_broken_parser_are_sorted_again():
                                     "8": {"sender": "", "address": "", "important": False, "by": "you",
                                           "date": "2026-12-09T19:00"}}))
     assert set(s._load()) == {"8"}
+
+
+def test_one_email_in_two_mailboxes_shows_once_and_labels_together():
+    s, sent, clock = make()
+    row = {"sender": "ISSC", "address": "issc@asu.edu", "subject": "CPT form", "important": True, "date": "2026-12-09T19:00"}
+    s.ctx.memory.set("mail:sorted", json.dumps({"1": {**row, "account": "personal"}, "2": {**row, "account": "max"}}))
+    assert [r["id"] for r in s.recent()] == ["1"] or [r["id"] for r in s.recent()] == ["2"]
+    s.set_label("1", False)
+    assert s.recent() == []
