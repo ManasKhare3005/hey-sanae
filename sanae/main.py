@@ -36,6 +36,7 @@ from .tools import screen as screen_tools
 from .tools import mail as mail_tools
 from .tools import memory as memory_tools
 from .tools import web as web_tools
+from .tools import vault as vault_tools
 from .tools.registry import ToolRegistry
 
 log = logging.getLogger("sanae")
@@ -131,6 +132,7 @@ class Context:
         self.course = None     # course.CourseLibrary: slides, PDFs and lecture notes to answer from
         self.docnotes = None   # docnotes.DocNotes: study notes written from course files
         self.dev = None        # devloop.DevLoop: changes to Sanae or a project, made by Claude Code on a branch
+        self.vault = None      # vault.Vault: passwords / PINs behind Windows Hello
         self.projects = None   # projects.Projects: the user's git repos, GitHub, what's running
         self.mail = None       # mail.GmailClient: the user's Gmail (app password in secrets.yaml)
         self.persona = None    # persona.Persona (persona.yaml): her name, character, notification lines
@@ -315,6 +317,10 @@ def build(cfg, confirm, on_event, bus=None, approvals=None):
         from .devloop import DevLoop
 
         ctx.dev = DevLoop(on_event=on_event, model=dev_cfg.get("model", ""), timeout_min=dev_cfg.get("timeout_minutes", 40))
+    if (cfg.get("vault", {}) or {}).get("enabled", True) and os.name == "nt" and not os.environ.get("SANAE_LAB"):
+        from .vault import Vault, WindowsHello
+
+        ctx.vault = Vault(hello=WindowsHello())   # passwords / PINs, opened only with Windows Hello
     proj_cfg = cfg.get("projects", {}) or {}
     if proj_cfg.get("enabled", True):
         from .projects import Projects
@@ -359,6 +365,7 @@ def build(cfg, confirm, on_event, bus=None, approvals=None):
     us_tools.register(registry)
     code_tools.register(registry)
     health_tools.register(registry)
+    vault_tools.register(registry)
     routine_tools.register(registry)          # last: its steps call the tools above
     from .games import Games
 

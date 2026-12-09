@@ -4872,7 +4872,7 @@ def test_passwords_and_pins_never_stay_with_her(tmp_path):
     agent = make_agent(reg, llm)
     agent.handle("let this be a secret between us: my bank pin is 8812")
     sent = json.dumps(llm.calls[-1]["messages"])
-    assert "8812" not in sent and MARK in sent and "password manager" in sent
+    assert "8812" not in sent and MARK in sent and "vault" in sent
     assert "8812" not in json.dumps(agent.history)
     store = MemoryStore(":memory:", WordEmbedder())
     store.log_turn("my pin is 8812", "got it, 8812")

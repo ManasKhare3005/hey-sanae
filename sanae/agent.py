@@ -496,10 +496,21 @@ class Agent:
         from .timesense import TimeFilter, fix as fit_time, greeting_note, stamp
 
         self.last_tags = None                 # a reply without tags (direct tools) has no face of its own
-        from .secrets_guard import note as secret_note, redact
+        from .secrets_guard import hide as hide_secret, note as secret_note, redact
 
+        vault = getattr(self.registry.context, "vault", None)
+        vault_route = None
+        if vault is not None and not guest:   # "save my wifi password, it's ...": read BEFORE the value is blanked
+            try:
+                vault.pending = None
+                vault_route = vault.route(user_text)
+                if vault.pending:
+                    hide_secret(vault.pending[1])     # blanked everywhere (chat, log, turns, events) from now on
+            except Exception as exc:
+                log.warning("vault route failed: %s", exc)
+                vault_route = None
         clean = redact(user_text)             # passwords / PINs / card numbers: gone before anything sees them
-        told_secret, user_text = clean != user_text, clean
+        told_secret, user_text = clean != user_text and vault_route is None, clean
         heard = getattr(self.llm, "heard", None)
         if callable(heard):                   # Claude as her mind: "a secret between us" keeps this local
             heard(user_text)
@@ -565,6 +576,8 @@ class Agent:
             routines = getattr(self.registry.context, "routines", None)
             if visitor is not None:
                 pass                                  # no shortcuts to the user's tools
+            elif vault_route is not None and vault_route[0] in self.registry.tools:
+                route = vault_route                   # the vault: straight to its tool, the model never sees a value
             elif routines is not None and "run_routine" in self.registry.tools:
                 found = routines.match(user_text)        # "goodnight", "gaming time": before the study / quiet routes
                 route = ("run_routine", {"name": found.name}) if found else None

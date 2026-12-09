@@ -34,7 +34,7 @@ from .config import ROOT, resolve_path
 log = logging.getLogger(__name__)
 DATABASES = ["data/sanae.db", "data/course.db"]
 SMALL_FILES = ["persona.yaml", "data/voice_profile.npy", "data/avatar-position.json", "data/wake_keywords.txt",
-               "data/interrupt_keywords.txt"]
+               "data/interrupt_keywords.txt", "data/vault.json"]   # vault: encrypted
 FOLDERS = ["data/scrapbook", "data/voicenotes"]
 KEEP_DAYS = 60
 DAY_STARTS = 4                     # a "day" for backups starts at 4 AM, like the diary

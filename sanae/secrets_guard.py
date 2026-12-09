@@ -14,8 +14,27 @@ from __future__ import annotations
 
 import logging
 import re
+import threading
+import time
 
 MARK = "[secret]"
+_HIDDEN: dict[str, float] = {}         # values the vault just took: blanked everywhere for a while
+_HIDDEN_LOCK = threading.Lock()
+
+
+def hide(value: str, ttl_s: float = 3600):
+    """Blank this exact value in everything redact() touches (it didn't match a pattern: "my locker combo is ...")."""
+    if value and len(value) >= 3:
+        with _HIDDEN_LOCK:
+            _HIDDEN[value] = time.time() + ttl_s
+
+
+def _hidden() -> list[str]:
+    now = time.time()
+    with _HIDDEN_LOCK:
+        for v in [v for v, t in _HIDDEN.items() if t < now]:
+            del _HIDDEN[v]
+        return sorted(_HIDDEN, key=len, reverse=True)
 
 _KEY = (r"\b(?:pass\s?words?|passcodes?|passphrases?|pins?(?:\s?(?:code|number))?|otp|one[- ]time\s(?:code|password)|"
         r"(?:verification|2fa|security|locker|door|gate|alarm|garage|lock|safe|access|entry|phone|unlock)\s?codes?|cvv|cvc|ssn|social\ssecurity(?:\snumber)?|"
@@ -66,7 +85,10 @@ def redact(text: str) -> str:
     out = _DIGITS.sub(_keyed, out)
     out = _ENV.sub(lambda m: m.group("key") + m.group("q") + MARK, out)
     out = _SSN.sub(MARK, out)
-    return _CARD.sub(lambda m: MARK if _luhn(m.group(0)) else m.group(0), out)
+    out = _CARD.sub(lambda m: MARK if _luhn(m.group(0)) else m.group(0), out)
+    for value in _hidden():
+        out = out.replace(value, MARK)
+    return out
 
 
 def values(text: str) -> list[str]:
@@ -93,7 +115,7 @@ def has_secret(text: str) -> bool:
 def note(name: str = "you") -> str:
     return ("They just told you a password, PIN or number like that. It was removed before you saw it, and you "
             "never keep those (not in chat, not in memory), because you can't be sure who'll ask for it later. "
-            f"Say so kindly in a sentence (a password manager is the place for it); don't claim {MARK} is something "
+            f"Say so kindly in a sentence (if they want you to keep it, they can say 'save it in the vault' with it again: the vault is locked behind their face); don't claim {MARK} is something "
             "you know or will keep safe")
 
 
