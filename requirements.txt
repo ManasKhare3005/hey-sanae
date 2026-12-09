@@ -41,3 +41,4 @@ winrt-Windows.Media.Control>=3.2 ; sys_platform == "win32"   # what song is play
 cryptography>=43                                               # the vault (sanae/vault.py)
 winrt-Windows.Security.Credentials>=3.2 ; sys_platform == "win32"   # vault: Windows Hello key
 winrt-Windows.Security.Cryptography>=3.2 ; sys_platform == "win32"
+winrt-Windows.Security.Credentials.UI>=3.2 ; sys_platform == "win32"   # Windows Hello check before the backup code

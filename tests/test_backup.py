@@ -61,3 +61,62 @@ def test_restore_keeps_the_current_copy(tmp_path):
     db.close()
     assert (root / "data" / "sanae.db.before-restore").is_file()
     assert (root / "data" / "scrapbook" / "1.jpg").read_bytes() == b"jpeg"
+
+
+class DictStore(dict):
+    get = dict.get
+
+    def put(self, n, v):
+        self[n] = v
+
+    def delete(self, n):
+        self.pop(n, None)
+
+
+def test_backups_are_encrypted_and_open_with_the_recovery_code(tmp_path, monkeypatch):
+    import hashlib
+
+    from sanae import backup as B
+    from sanae.backup import BackupKeys
+
+    monkeypatch.setattr(B, "key_from_code", lambda code, salt: hashlib.sha256(
+        "".join(c for c in code.upper() if c.isalnum()).encode() + salt).digest())
+    root = make_root(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "sanae-2026-10-20.zip").write_bytes(b"PK-old-plain-zip")              # from before encryption
+    (out / "files" / "data" / "scrapbook").mkdir(parents=True)
+    (out / "files" / "data" / "scrapbook" / "old.jpg").write_bytes(b"plain")    # old plain mirror copy
+    store = DictStore()
+    b = Backup(out, root=root, clock=lambda: dt.datetime(2026, 10, 27, 12).timestamp(),
+               databases=["data/sanae.db"], small_files=["persona.yaml"], folders=["data/scrapbook"],
+               keys=BackupKeys(out, store))
+    info = b.run()
+    code = b.keys.pending_code()
+    assert code and b.status()["code_pending"] and b.status()["encrypted"]
+    names = sorted(p.name for p in out.iterdir())
+    assert names == ["backup-key.json", "files", "sanae-2026-10-20.zip.enc", "sanae-2026-10-27.zip.enc"]
+    raw = (out / "sanae-2026-10-27.zip.enc").read_bytes()
+    assert b"hello" not in raw and b"Sanae" not in raw and code not in (out / "backup-key.json").read_text()
+    mirrored = sorted(p.name for p in (out / "files" / "data" / "scrapbook").iterdir())
+    assert mirrored == ["1.jpg.enc"] and b"jpeg" not in (out / "files" / "data" / "scrapbook" / "1.jpg.enc").read_bytes()
+    assert info["copied"] == 1 and b.run()["copied"] == 0 and b.latest() == "2026-10-27"
+    b.keys.code_seen()
+    assert b.keys.pending_code() is None
+
+    # a new laptop: no key in its store -> locked until the recovery code
+    (root / "data" / "sanae.db").unlink()
+    (root / "data" / "scrapbook" / "1.jpg").unlink()
+    fresh = Backup(out, root=root, databases=["data/sanae.db"], small_files=[], folders=["data/scrapbook"],
+                   keys=BackupKeys(out, DictStore()))
+    import pytest
+
+    with pytest.raises(RuntimeError):
+        restore("2026-10-27", fresh)
+    assert not fresh.keys.unlock("AAAAA-BBBBB-CCCCC-DDDDD-EEEEE-FFFFF")
+    assert fresh.keys.unlock(code.lower())
+    assert restore("2026-10-27", fresh) == ["data/sanae.db", "persona.yaml"]
+    db = sqlite3.connect(root / "data" / "sanae.db")
+    assert db.execute("SELECT x FROM t").fetchall() == [("hello",)]
+    db.close()
+    assert (root / "data" / "scrapbook" / "1.jpg").read_bytes() == b"jpeg"
