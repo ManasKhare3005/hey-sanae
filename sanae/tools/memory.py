@@ -7,6 +7,7 @@ import re
 import time
 
 from ..reminders import Reminders, has_time, parse_repeating, parse_when, spoken_time
+from ..undo import undo_of
 from .registry import DECLINED, ToolRegistry
 
 DAY_WORDS = {"today": 0, "yesterday": 1}
@@ -126,6 +127,12 @@ def register(reg: ToolRegistry):
         return f"You have {len(items)} reminder{'s' if len(items) != 1 else ''}: " + "; ".join(parts) + more + "."
 
     @reg.tool(
+        "Bring back what she just removed or cancelled (a reminder, todos, grocery items): 'undo that', "
+        "'put it back'. Works for 15 minutes.", params={}, direct=True)
+    def undo_last():
+        return undo_of(ctx).pop()
+
+    @reg.tool(
         "Cancel a pending reminder.",
         params={"which": {"type": "string", "description": "Which reminder, e.g. 'the exam one'"}},
         direct=True,
@@ -136,6 +143,12 @@ def register(reg: ToolRegistry):
             return "You don't have any reminders."
         reminders.set_status(r.id, "cancelled")
         tell_phone("reminder", action="cancelled", uid=r.uid)
+
+        def restore(r=r):
+            reminders.set_status(r.id, "pending")
+            tell_phone("reminder", action="restored", uid=r.uid)
+
+        undo_of(ctx).push(f"the reminder {r.text}", restore)
         return f"Cancelled the {'repeating ' if r.repeat else ''}reminder: {r.text}."
 
     todos = getattr(ctx, "todos", None)
@@ -181,6 +194,11 @@ def register(reg: ToolRegistry):
             left = len(todos.open())
             return f"Ticked off: {t.text}. " + (f"{left} left." if left else "That was the last one!")
 
+        def back(uids, status):
+            for u in uids:
+                todos.set_status(u, status)
+            tell_phone("todo", action="restored", uids=list(uids))
+
         @reg.tool(
             "Remove items from the todo list: the ticked ones ('clear the done ones'), one item "
             "('take milk off my list'), or everything ('clear my whole list').",
@@ -190,8 +208,11 @@ def register(reg: ToolRegistry):
         def clear_todos(which: str = "done"):
             w = which.strip().lower()
             if w in ("", "done", "ticked", "finished", "completed", "checked"):
+                gone = [t.uid for t in todos.shown() if t.status == "done"]
                 n = todos.clear("done")
                 tell_phone("todo", action="cleared", count=n)
+                if n:
+                    undo_of(ctx).push(f"{n} finished todo{'s' if n != 1 else ''}", lambda g=gone: back(g, "done"))
                 return f"Cleared {n} finished item{'s' if n != 1 else ''}." if n else "Nothing ticked off to clear."
             if w in ("all", "everything", "whole list", "the whole list", "list"):
                 n = len(todos.shown())
@@ -200,14 +221,19 @@ def register(reg: ToolRegistry):
                 confirm = getattr(ctx, "confirm", None)
                 if confirm is None or not confirm(f"Clear all {n} item{'s' if n != 1 else ''} from your todo list?"):
                     return DECLINED
+                was = [(t.uid, t.status) for t in todos.shown()]
                 todos.clear("all")
                 tell_phone("todo", action="cleared", count=n)
+                undo_of(ctx).push(f"your whole todo list ({n} item{'s' if n != 1 else ''})",
+                                  lambda w=was: [back([u], s) for u, s in w])
                 return f"Cleared your whole list ({n} item{'s' if n != 1 else ''})."
             t = todos.find(which) or todos.find(which, status="done")
             if t is None:
                 return "Your todo list is empty."
+            was = t.status
             todos.set_status(t.uid, "deleted")
             tell_phone("todo", action="deleted", uid=t.uid)
+            undo_of(ctx).push(t.text, lambda u=t.uid, s=was: back([u], s))
             return f"Took it off your list: {t.text}."
 
     chores = getattr(ctx, "chores", None)

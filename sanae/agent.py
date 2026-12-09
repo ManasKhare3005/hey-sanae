@@ -317,6 +317,11 @@ def direct_route(user_text: str, tools, last_reply: str = "", studying: bool = F
             return "weather", {}
         if "day_summary" in tools and DAY_ASK.search(text):
             return "day_summary", {}
+    if "undo_last" in tools:
+        from .undo import UNDO
+
+        if UNDO.match(text):
+            return "undo_last", {}
     if "important_mail" in tools and IMPORTANT_MAIL.search(text):
         when = re.search(r"\b(today|yesterday|week)\b", text, re.I)
         return "important_mail", {"when": when.group(1).lower() if when else ""}

@@ -3,7 +3,16 @@ added. Most requests reach these through the parts' own routes (part.Part.route)
 model was unreliable at picking them in chat."""
 from __future__ import annotations
 
+from ..undo import undo_of
 from .registry import ToolRegistry
+
+
+def put_back(g, rows: list[dict]):
+    """Grocery rows that were removed go back as they were (item, amount, aisle, ticked or not)."""
+    for r in rows:
+        g._exec("INSERT INTO groceries (item, qty, section, who, added, done, done_at) VALUES (?,?,?,?,?,?,?)",
+                (r["item"], r.get("qty", ""), r.get("section", ""), r.get("who", ""), r.get("added", ""),
+                 1 if r.get("done") else 0, r.get("done_at", "") or ""))
 
 
 def register(reg: ToolRegistry):
@@ -476,6 +485,8 @@ def register(reg: ToolRegistry):
         gone = [r for r in (g.find(i, open_only=False) for i, _ in split_items(items)) if r]
         for r in gone:
             g.remove(r["id"])
+        if gone:
+            undo_of(ctx).push(names(gone) + " (grocery list)", lambda rows=gone: put_back(g, rows))
         return f"Took {names(gone)} off the list." if gone else "I couldn't find that on the grocery list."
 
     @reg.tool("Tick things off the grocery list while shopping ('got the milk').",
@@ -500,7 +511,14 @@ def register(reg: ToolRegistry):
         g = groceries()
         if g is None:
             return "The grocery list is turned off."
+        rows = [r for r in g.items() if which == "all" or r["done"]]
+        if which == "all" and rows:
+            confirm = getattr(ctx, "confirm", None)
+            if confirm is None or not confirm(f"Clear all {len(rows)} things off the grocery list?"):
+                return "Okay, I left the grocery list alone."
         n = g.clear("all" if which == "all" else "done")
+        if n:
+            undo_of(ctx).push(f"{n} grocery item{'s' if n != 1 else ''}", lambda rows=rows: put_back(g, rows))
         return "The grocery list is empty now." if which == "all" else f"Cleared {n} ticked item{'s' if n != 1 else ''}."
 
     @reg.tool("The user is going grocery shopping ('I'm going to the store'): read the list aisle by aisle and ask "
