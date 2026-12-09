@@ -45,6 +45,32 @@ def register(reg: ToolRegistry):
         return mail.get(m.msgid, m.account) or m
 
     @reg.tool(
+        "The important emails (already sorted: school, work, money, appointments, real people; not newsletters) "
+        "with a one-line summary each. Use for 'any important emails?', 'what mail do I need to look at', "
+        "'anything important in my inbox today'.",
+        params={"when": {"type": "string", "description": "today, yesterday or week (default: since yesterday)"}},
+        required=[], direct=True)
+    def important_mail(when: str = ""):
+        import datetime as dt
+
+        sorter = getattr(ctx, "mail_sorter", None)
+        if sorter is None:
+            return "I'm not sorting your email (mail sorting is off)."
+        try:
+            sorter.sort_new()                     # anything that came in since the last round
+        except Exception:
+            pass
+        now = dt.datetime.now()
+        w = (when or "").lower()
+        if "week" in w:
+            return sorter.spoken(now - dt.timedelta(days=7), "this week")
+        if "yesterday" in w:
+            return sorter.spoken(dt.datetime.combine(now.date() - dt.timedelta(days=1), dt.time(0)), "since yesterday morning")
+        if "today" in w:
+            return sorter.spoken(dt.datetime.combine(now.date(), dt.time(0)), "today")
+        return sorter.spoken()
+
+    @reg.tool(
         "Check the user's Gmail inbox for unread email (newest first). Use for 'check my email', "
         "'any new emails', 'did I get any mail'.",
         params={"count": {"type": "integer", "description": "How many, default 5"}, "account": {"type": "string", "description": "Optional: personal, university or max (default: all of them)"}},
