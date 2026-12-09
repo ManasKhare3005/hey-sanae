@@ -167,15 +167,7 @@ class Vault:
         return [{"id": i["id"], "label": i["label"], "created": i.get("created", "")} for i in self._load().get("items", [])]
 
     def find(self, label: str) -> dict | None:
-        want = _words(label)
-        best, score = None, 0.0
-        for item in self.items():
-            have = _words(item["label"])
-            if not have:
-                continue
-            s = len(want & have) / len(have)
-            if s > score:
-                best, score = item, s
+        best, score = best_item(_words(label), self.items())
         return best if score >= 0.5 else None
 
     # setup / keys
@@ -427,6 +419,29 @@ SETUP = re.compile(r"\b(set ?up|make|create|start)\b.{0,10}\b(my |a |the )?vault
 GENERIC = re.compile(r"\b(?:my|the|our)\s+(?P<label>[\w' -]{2,40}?)\s+(?:is|=|:)\s+[\"'“]?(?P<value>[^\s\"'”]{3,80})", re.I)
 
 
+# What kind of secret it is: "netflix pin" must not pick "laptop pin" just because both are PINs
+KINDS = {"pin", "pins", "password", "passwords", "passcode", "code", "codes", "key", "keys", "login", "number",
+         "secret", "pw", "pass", "phrase"}
+ASK_SECRET = re.compile(r"\b(?:what'?s|what is|what was|show(?: me)?|tell me|give me|read me|i forgot|i need)\b.{0,15}?"
+                        r"\bmy\s+(?P<label>[\w' -]{2,30}?\s+(?:password|pin|passcode|code|login))\b", re.I)
+
+
+def best_item(said: set[str], items: list[dict]) -> tuple[dict | None, float]:
+    """The item whose label words were said most completely (a match on the kind word alone doesn't count)."""
+    best, score = None, 0.0
+    for item in items:
+        have = _words(item["label"])
+        if not have:
+            continue
+        distinct = have - KINDS
+        if distinct and not (said & distinct):
+            continue
+        s = len(said & have) / len(have)
+        if s > score:
+            best, score = item, s
+    return best, score
+
+
 def _words(text: str) -> set[str]:
     return {w for w in re.findall(r"[a-z0-9]+", (text or "").lower()) if w not in STOP and len(w) > 1}
 
@@ -472,16 +487,12 @@ def vault_route(text: str, vault: Vault) -> tuple[str, dict] | None:
         if got:
             vault.pending = got
             return "vault_save", {"label": got[0]}
-    items = vault.items()
-    if not items:
-        return None
-    said = _words(text)
-    best, score = None, 0.0
-    for item in items:
-        have = _words(item["label"])
-        if have and (s := len(said & have) / len(have)) > score:
-            best, score = item, s
+    best, score = best_item(_words(text), vault.items())
     if best is None or score < 1.0 and not (score >= 0.5 and re.search(r"\bvault\b", text, re.I)):
+        # Not in the vault but clearly asking for a password/PIN: the tool says it isn't there
+        # (the model otherwise answers from nowhere)
+        if vault.ready and not DELETE.search(text) and (m := ASK_SECRET.search(text)):
+            return "vault_show", {"label": m.group("label").strip()}
         return None
     if DELETE.search(text):
         return "vault_delete", {"label": best["label"]}
