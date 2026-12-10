@@ -572,6 +572,11 @@ class Speaker:
             except Exception as exc:
                 log.debug("prepare failed: %s", exc)
 
+    def wait_voice(self, timeout: float = 30) -> bool:
+        """Wait for a voice that loads in the background (the GPU voice); True when it's ready."""
+        wait = getattr(self.piper, "wait_ready", None)
+        return bool(wait(timeout)) if wait is not None else True
+
     def release_gpu(self):
         """The GPU is needed elsewhere: her GPU voice unloads (Piper speaks meanwhile)."""
         release = getattr(self.piper, "release", None)
