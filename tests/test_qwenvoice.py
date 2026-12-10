@@ -183,3 +183,13 @@ def test_make_voice_picks_the_expressive_voice(tmp_path, monkeypatch):
     v = make_voice({"engine": "qwen", "piper_voice": str(tmp_path / "missing.onnx"),
                     "qwen": {"voice_dir": str(tmp_path)}}, allowed=lambda: False)
     assert isinstance(v, QwenVoice)
+
+
+def test_the_speaker_builds_the_expressive_voice(tmp_path, monkeypatch):
+    import sanae.qwenvoice as qv
+    from sanae.tts import Speaker
+
+    monkeypatch.setattr(qv, "_PROCESS", FakeProcess())
+    sp = Speaker("qwen", cfg_tts={"engine": "qwen", "piper_voice": str(tmp_path / "missing.onnx"),
+                                  "qwen": {"voice_dir": str(tmp_path)}})
+    assert isinstance(sp.piper, QwenVoice) and sp.sapi is None
