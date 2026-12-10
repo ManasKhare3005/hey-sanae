@@ -65,6 +65,7 @@ notify:
   reminder: ["Psst, {text}~", "Hey! Don't forget: {text}", "Reminder from me: {text} ♡"]
   event_soon: ["{text} starts {when}, don't be late!", "Heads up: {text} at {when}~"]
   notes_ready: ["Your notes for {text} are ready!", "Done! Notes for {text} are waiting for you."]
+  back: ["Hey, I'm back!", "I'm back~ Did you miss me?", "Hey hey, I'm back.", "Okay, I'm back!"]   # when she starts up
   routine_forgot: ["You forgot this today: {text}!", "Hey, still not ticked off today: {text}. There's still time~", "Today's routine isn't done yet: {text}"]
 
 # How often she talks first: quiet | normal | chatty
