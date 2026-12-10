@@ -281,6 +281,20 @@ class QwenVoice:
         if self.allowed():
             self.process.start()
 
+    def wait_ready(self, timeout: float = 30, sleep=time.sleep) -> bool:
+        """Load now and wait (her first words after starting up should be in her own voice).
+        Gives up at once if the GPU isn't hers to use, and after `timeout` seconds."""
+        end = time.time() + timeout
+        while time.time() < end:
+            if not self.allowed():
+                return False
+            if self.ready():
+                return True
+            if self.process.proc is None and time.time() - self.process.failed_at < 600:
+                return False                         # can't load (no venv, or it just failed)
+            sleep(0.25)
+        return False
+
     def ready(self) -> bool:
         if not self.allowed():
             if self.process.proc is not None:

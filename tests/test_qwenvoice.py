@@ -193,3 +193,21 @@ def test_the_speaker_builds_the_expressive_voice(tmp_path, monkeypatch):
     sp = Speaker("qwen", cfg_tts={"engine": "qwen", "piper_voice": str(tmp_path / "missing.onnx"),
                                   "qwen": {"voice_dir": str(tmp_path)}})
     assert isinstance(sp.piper, QwenVoice) and sp.sapi is None
+
+
+def test_waiting_for_her_voice_at_start_up(tmp_path):
+    gpu = {"ok": True}
+    v, proc = make(tmp_path, allowed=lambda: gpu["ok"])
+    proc.is_ready = False
+    ticks = []
+
+    def sleep(s):                       # it becomes ready after a few checks
+        ticks.append(s)
+        if len(ticks) == 3:
+            proc.is_ready = True
+
+    proc.proc = object()
+    assert v.wait_ready(5, sleep=sleep) and proc.started >= 1
+    gpu["ok"] = False                   # a game is running: don't wait at all
+    proc.is_ready = False
+    assert not v.wait_ready(5, sleep=lambda s: (_ for _ in ()).throw(AssertionError("waited")))
