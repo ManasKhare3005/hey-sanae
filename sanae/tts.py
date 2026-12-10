@@ -508,7 +508,7 @@ class Speaker:
         self._dressed = {}
         self.piper = None     # any voice with synthesize(text) -> (audio, rate): Kokoro, Piper or a natural voice
         self.sapi = None
-        if engine in ("piper", "natural", "kokoro"):
+        if engine in ("piper", "natural", "kokoro", "qwen"):
             self.piper = make_voice(cfg_tts or {"engine": engine, "piper_voice": voice_path, "speed": speed,
                                                 "natural_voice": natural_voice})
         if self.piper is None:

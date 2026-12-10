@@ -1309,7 +1309,6 @@ def run_voice(cfg, verbose: bool, tray: bool = False):
     speaker = Speaker(cfg.tts.engine, cfg.tts.piper_voice, cfg.tts.speed, a.output_device, mic=mic,
                       natural_voice=cfg.tts.get("natural_voice", "Microsoft Ava Online"), cfg_tts=dict(cfg.tts))
     speaker.on_speech = lambda action, data: bus.publish("speech", {"action": action, **data})
-    ctx.speaker = speaker                      # the GPU guard and "go to sleep" release her GPU voice through it
     night = cfg.tts.get("night", {"from": "23:00", "until": "06:00"})
     speaker.night = (night.get("from", "23:00"), night.get("until", "06:00")) if night else None
     speaker.sounds = float(cfg.tts.get("sounds", 0.35) or 0)
@@ -1437,6 +1436,7 @@ def run_voice(cfg, verbose: bool, tray: bool = False):
             threading.Thread(target=say, args=(FILLERS[key],), daemon=True).start()
 
     ctx, llm, agent = build(cfg, confirm, on_event, bus=bus, approvals=approvals)
+    ctx.speaker = speaker                      # the GPU guard and "go to sleep" release her GPU voice through it
     tone, is_complete = make_hearing(cfg, ctx)
     nod = speaker.backchannel if (cfg.get("hearing", {}) or {}).get("backchannel", True) else None
     expressive = cfg.tts.get("expressive", True)
