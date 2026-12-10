@@ -445,7 +445,10 @@ tts:
   # Piper takes over automatically when offline. piper: fully local. sapi: built-in Windows voice.
   # kokoro: more natural, ~0.45 s of CPU work per second of speech here (Piper ~0.05 s).
   # Voices were compared with scripts/tts_audition.py (data/voices/).
-  engine: piper             # Kokoro af_heart was tried 2026-12-07: lovely in samples, but slower (RTF 0.26 vs 0.03) and odd live; back to Piper
+  # qwen: her expressive voice (Qwen3-TTS 0.6B on the GPU, picked 2026-12-09 by ear over Piper, Kokoro and
+  # Chatterbox); Piper speaks while it loads, when the GPU is busy (games, training, asleep) and if it fails.
+  # Needs scripts/setup_voice.ps1 (its own venv) and scripts/make_voice.py (her acted clips).
+  engine: qwen              # Kokoro af_heart was tried 2026-12-07: lovely in samples, but slower (RTF 0.26 vs 0.03) and odd live
   natural_voice: Microsoft Ava Online
   piper_voice: models/piper/en_US-hfc_female-medium.onnx   # picked 2026-10-11 (was hfc_male)
   speed: 0.95               # Piper / Ava; Kokoro has its own (kokoro.speed)
@@ -457,6 +460,17 @@ tts:
     voice: af_heart            # or a blend: {af_heart: 0.6, af_bella: 0.4}
     speed: 1.0                 # (tts.speed 0.95 is Piper's) af_heart sounded best at 1.0
     threads: 4
+  qwen:
+    python: .venv-voice/Scripts/python.exe
+    model: Qwen/Qwen3-TTS-12Hz-0.6B-Base
+    voice_dir: models/voice/sanae      # acted clip per emotion + sounds/, made by scripts/make_voice.py
+    port: 8766
+    temperature: 0.7                   # lower = steadier takes (0.9 = the model's default)
+    say_as: {Sanae: "Sah-nye"}         # plain spellings for this voice (Piper's are phonemes)
+    laughs:                            # "hehe" / "haha" in her words -> these recordings (sounds/<name>.wav)
+      hehe: [giggle]
+      haha: [giggle, giggle, laugh]
+    cache: true                        # short lines she says often play instantly the next time
   # Late at night she talks softer and a little slower (false = off)
   night: {from: "23:00", until: "06:00"}
   # Chance of a little "hehe" / "hmm" / "aw" at the start of a laughing / thinking / sad reply (0 = never)
