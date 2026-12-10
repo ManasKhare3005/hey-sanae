@@ -452,8 +452,14 @@ def create_app(rt: Runtime) -> FastAPI:
         live = LiveCall(send, send, transcribe, answer, voice_wav, ends=ENDS)
         call.start()
         line = call.opener(getattr(getattr(ctx, "persona", None), "name", "Sanae"))
+        why = "They called you from their phone; you picked up"
+        planned = getattr(ctx, "calls", None)
+        rang = planned.answered(socket.query_params.get("ring", "")) if planned is not None else None
+        if rang is not None:                  # she called (calls.py) and they picked up
+            line = planned.opener(rang)
+            why = "You called them on their phone because they asked you to; they picked up"
         if agent is not None:
-            agent.add_said(line, "They called you from their phone; you picked up")
+            agent.add_said(line, why)
         said = parse(line)
         await run_in_threadpool(live.hello, said.text, said.emotion or "")
         try:
@@ -477,6 +483,15 @@ def create_app(rt: Runtime) -> FastAPI:
         finally:
             live.end(tell=False)
             call.end()
+
+    @app.post("/api/call/ring/{cid}/decline")
+    def decline_call(cid: str):
+        """You declined her call: it stays quiet (no second try)."""
+        planned = getattr(rt.ctx, "calls", None)
+        if planned is None or planned.declined(cid) is None:
+            raise HTTPException(404, "no such call ringing")
+        rt.bus.publish("ring", {"action": "declined", "id": cid})
+        return {"ok": True}
 
     # ----- command accuracy test results (evals.py) -----
     @app.get("/api/evals")

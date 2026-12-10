@@ -378,6 +378,30 @@ def register(reg: ToolRegistry):
         s = getattr(ctx, "stories", None)
         return s.tell(bool(again)) if s is not None else "Story time is turned off."
 
+    # ----- she calls you (calls.py) -----
+    def calls():
+        return getattr(ctx, "calls", None)
+
+    @reg.tool("Call the user on their phone later, at a time they asked ('call me at 8:30', 'call me in 20 minutes to "
+              "check the laundry'). It rings like a real call.",
+              params={"when": {"type": "string", "description": "When, as they said it: 'at 8:30', 'in 20 minutes'"},
+                      "why": {"type": "string", "description": "What the call is for, if they said ('wake me up')"}},
+              required=["when"], direct=True)
+    def call_me(when: str, why: str = ""):
+        c = calls()
+        return c.plan(when, why) if c is not None else "Calling you is turned off."
+
+    @reg.tool("Cancel the call(s) you planned to make to the user ('don't call me', 'cancel the call').",
+              params={}, direct=True)
+    def cancel_call():
+        c = calls()
+        return c.cancel() if c is not None else "Calling you is turned off."
+
+    @reg.tool("The calls you've planned to make to the user ('when are you calling me?').", params={}, direct=True)
+    def planned_calls():
+        c = calls()
+        return c.spoken() if c is not None else "Calling you is turned off."
+
     # ----- watching together (watching.py) -----
     @reg.tool("What the user has been watching lately on the laptop (shows with the episode they're on, movies): "
               "'what have I been watching?', 'where was I in that show?'.", params={}, direct=True)

@@ -645,6 +645,8 @@ def companion_mind(ctx, persona, bus, llm=None, model: str | None = None):
     from .friendship import make_parts
 
     ctx.parts = make_parts(ctx, persona)
+    if getattr(ctx, "calls", None) is not None and getattr(ctx, "bus", None) is not None:
+        ctx.calls.start(ctx.bus.publish)            # "call me at 8:30": the phone rings then (calls.py)
     c = persona.context or {}
     if c.get("window", True):
         ctx.window = WindowWatch(c.get("blocklist", []))

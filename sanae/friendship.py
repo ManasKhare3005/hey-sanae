@@ -342,4 +342,9 @@ def make_parts(ctx, persona) -> list:
         from .factcheck import FactCheck
 
         parts.append(FactCheck(mem, friend=ctx.friend))
+    if on("calls"):
+        from .calls import PlannedCalls
+
+        ctx.calls = PlannedCalls(mem)
+        parts.append(ctx.calls)
     return parts

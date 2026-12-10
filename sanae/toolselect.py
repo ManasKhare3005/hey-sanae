@@ -44,7 +44,7 @@ FAMILIES: dict[str, list[str]] = {
     "health": ["health_today", "heart_rate_now"],
     "goals": ["list_goals", "add_goal", "goal_done", "drop_goal", "list_activities", "add_activity", "activity_done",
               "drop_activity", "list_promises"],
-    "us": ["weekend_plans", "plan_weekend", "add_weekend_plan", "drop_weekend_plan", "watch_history", "bucket_list",
+    "us": ["call_me", "cancel_call", "planned_calls", "weekend_plans", "plan_weekend", "add_weekend_plan", "drop_weekend_plan", "watch_history", "bucket_list",
            "add_to_bucket_list", "drop_from_bucket_list", "keep_photo", "bedtime_story"],
     "groceries": ["grocery_list", "add_groceries", "remove_groceries", "check_groceries", "clear_groceries",
                   "grocery_shopping", "grocery_ideas", "grocery_answer", "done_shopping", "groceries_used"],
@@ -86,7 +86,7 @@ KEYWORDS: dict[str, re.Pattern] = {
                          r"friday|saturday|sunday)|daily|weekly|monthly|week ?days|of (every|each) month|"
                          r"i (did|watered|took out|cleaned|paid|fed|finished)|forgot (to|the))\b", re.I),
     "goals": re.compile(r"\b(goals?|accountable|streaks?|habits?|daily list|our list|every ?day list|promised?|promises)\b", re.I),
-    "us": re.compile(r"\b(weekend|saturday|sunday|watch(ed|ing)|episode|tv show|series|season|bucket ?list|scrap ?book|story|chapter)\b", re.I),
+    "us": re.compile(r"\b(call(ing)? me|weekend|saturday|sunday|watch(ed|ing)|episode|tv show|series|season|bucket ?list|scrap ?book|story|chapter)\b", re.I),
     "groceries": re.compile(r"\b(grocer\w*|shopping|supermarket|costco|walmart|trader joe'?s|(the|a) store|out of|"
                             r"running low|run out)\b", re.I),
     "watchlist": re.compile(r"\b(watch ?list|movie (night|log)|movies (we|i)|rate .{1,40} (stars?|/ ?10)|what (should|can) (we|i) watch|something to watch)\b", re.I),
