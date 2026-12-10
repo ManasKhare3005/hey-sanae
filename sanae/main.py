@@ -1103,7 +1103,7 @@ def run_text(cfg, verbose: bool):
     ctx, llm, agent = build(cfg, confirm, event_printer(verbose), bus=bus, approvals=approvals)
     check_models(llm, cfg)
 
-    def run_command(text: str, source: str = "dashboard", photo: bytes | None = None) -> str:
+    def run_command(text: str, source: str = "dashboard", photo: bytes | None = None, on_text=None) -> str:
         with agent_lock:
             if photo is not None:
                 text, failed = look_at_photo(ctx, photo, text)
@@ -1117,7 +1117,7 @@ def run_text(cfg, verbose: bool):
             bus.publish("heard", {"text": text, "source": source, **({"guest": guest} if guest else {})})
             set_origin("phone" if source in ("watch", "call", "remote") else source)   # the watch / a call: through the phone
             try:
-                reply = agent.handle(text, guest=guest)
+                reply = agent.handle(text, guest=guest, on_text=on_text)
             finally:
                 set_origin("local")
             print(f"\n({source}) you > {text}\n{cfg.assistant.name.lower()} > {reply}\nyou > ", end="")
@@ -1458,7 +1458,7 @@ def run_voice(cfg, verbose: bool, tray: bool = False):
 
         ctx.docnotes.on_done = docnotes_done
 
-    def run_command(text: str, source: str = "dashboard", photo: bytes | None = None) -> str:
+    def run_command(text: str, source: str = "dashboard", photo: bytes | None = None, on_text=None) -> str:
         with agent_lock:
             voice_check["owner"] = None           # typed or from the phone: no voice to check
             ctx.heard, ctx.tone, ctx.was_cut = "", None, False
@@ -1474,7 +1474,7 @@ def run_voice(cfg, verbose: bool, tray: bool = False):
             bus.publish("heard", {"text": text, "source": source, **({"guest": guest} if guest else {})})
             set_origin("phone" if source in ("watch", "call", "remote") else source)   # the watch / a call: through the phone
             try:
-                reply = agent.handle(text, guest=guest)
+                reply = agent.handle(text, guest=guest, on_text=on_text)
             finally:
                 set_origin("local")
             print(f"⌨  ({source}) you: {text}\n🤖 {cfg.assistant.name.lower()}: {reply}\n")

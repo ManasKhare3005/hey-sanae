@@ -396,6 +396,88 @@ def create_app(rt: Runtime) -> FastAPI:
             if phone is not None:
                 phone.connected(-1)
 
+    @app.websocket("/api/call/live")
+    async def live_call(socket: WebSocket):
+        """A call with audio both ways (livecall.py): mic in as PCM16, her sentences out as WAVs."""
+        import json as _json
+
+        from starlette.concurrency import run_in_threadpool
+
+        from .call import ENDS, Call
+        from .listen import strip_wake_word
+        from .livecall import LiveCall
+        from .tags import TagFilter, parse
+
+        if not allowed(socket):
+            await socket.close(code=4401)
+            return
+        await socket.accept()
+        loop = asyncio.get_running_loop()
+        lock = asyncio.Lock()
+        ctx = rt.ctx
+
+        async def _send(data):
+            async with lock:                  # FIFO: a sentence's text always goes just before its WAV
+                if isinstance(data, bytes):
+                    await socket.send_bytes(data)
+                else:
+                    await socket.send_json(data)
+
+        def send(data):
+            asyncio.run_coroutine_threadsafe(_send(data), loop)
+
+        call = getattr(ctx, "call", None)
+        if call is None:
+            call = ctx.call = Call()
+        agent = getattr(ctx, "agent", None)
+
+        def transcribe(audio):
+            text = stt().whisper(audio)
+            return strip_wake_word(text) if text else ""
+
+        def answer(text, feed):
+            call.touch()
+            on_text = feed
+            persona = getattr(agent, "persona", None)
+            if persona is not None:
+                def feel(t):
+                    if agent.calm is not None:
+                        t.emotion, t.gestures = agent.calm(t.emotion, t.gestures)
+                    if t.emotion:
+                        send({"type": "emotion", "emotion": t.emotion})
+
+                on_text = TagFilter(feed, feel, persona.emotions, persona.gestures)
+            return rt.run_command(text, "call", on_text=on_text)
+
+        live = LiveCall(send, send, transcribe, answer, voice_wav, ends=ENDS)
+        call.start()
+        line = call.opener(getattr(getattr(ctx, "persona", None), "name", "Sanae"))
+        if agent is not None:
+            agent.add_said(line, "They called you from their phone; you picked up")
+        said = parse(line)
+        await run_in_threadpool(live.hello, said.text, said.emotion or "")
+        try:
+            while not live.ended:
+                msg = await socket.receive()
+                if msg.get("type") == "websocket.disconnect":
+                    break
+                if msg.get("bytes"):
+                    live.on_audio(msg["bytes"])
+                elif msg.get("text"):
+                    try:
+                        live.on_message(_json.loads(msg["text"]))
+                    except ValueError:
+                        pass
+            else:
+                while True:                         # after "end": the phone plays what's left, then hangs up
+                    if (await socket.receive()).get("type") == "websocket.disconnect":
+                        break
+        except (WebSocketDisconnect, RuntimeError):
+            pass
+        finally:
+            live.end(tell=False)
+            call.end()
+
     # ----- command accuracy test results (evals.py) -----
     @app.get("/api/evals")
     def evals_results():
