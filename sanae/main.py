@@ -1735,7 +1735,8 @@ def run_voice(cfg, verbose: bool, tray: bool = False):
                          sleep_models, controls, *((toggle_avatar, reset_avatar) if (cfg.get("avatar", {}) or {}).get("enabled")
                                                    else (None, None))).start()
     if not os.environ.get("SANAE_QUIET_START"):    # set by restarts at night / in the background
-        say_main(f"{cfg.assistant.name} online.")
+        persona = getattr(agent, "persona", None)          # "Hey, I'm back!" (persona.yaml notify.back)
+        say_main((persona.line("back") if persona is not None else "") or "Hey, I'm back!")
 
     try:
         beat.set("waiting for wake word")
