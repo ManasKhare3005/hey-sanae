@@ -102,17 +102,24 @@ class LivePlayer(private val onDrained: () -> Unit) {
     @Volatile private var track: AudioTrack? = null
     @Volatile private var flushing = false
     @Volatile private var running = true
+    private val pending = java.util.concurrent.atomic.AtomicInteger(0)   // sentences not fully written yet
+    /** True from the moment a sentence arrives until it has been heard (a "done" right after the last
+     *  WAV used to find the queue not yet picked up and report "played" before she'd said a word). */
     @Volatile var playing = false
         private set
 
     init { Thread({ loop() }, "call-player").start() }
 
     fun enqueue(wav: ByteArray) {
-        q.put(Wav.parse(wav) ?: return)
+        val w = Wav.parse(wav) ?: return
+        pending.incrementAndGet()
+        playing = true
+        q.put(w)
     }
 
     fun flush() {
         q.clear()
+        pending.set(0)
         flushing = true
         track?.let { runCatching { it.pause() } }       // silent now; the loop empties it
         playing = false
@@ -137,13 +144,12 @@ class LivePlayer(private val onDrained: () -> Unit) {
             val w = q.poll(80, TimeUnit.MILLISECONDS)
             if (w == null) {
                 val t = track
-                if (playing && q.isEmpty() && t != null && (t.playbackHeadPosition.toLong() and 0xffffffffL) >= written) {
+                if (playing && pending.get() == 0 && t != null && (t.playbackHeadPosition.toLong() and 0xffffffffL) >= written) {
                     playing = false
                     onDrained()
                 }
                 continue
             }
-            playing = true
             if (track == null || w.rate != rate) {
                 track?.let { runCatching { it.stop() }; it.release() }
                 track = make(w.rate)
@@ -159,6 +165,7 @@ class LivePlayer(private val onDrained: () -> Unit) {
                 off += n
                 written += n / 2
             }
+            pending.updateAndGet { maxOf(0, it - 1) }
         }
     }
 
