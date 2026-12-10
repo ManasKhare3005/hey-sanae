@@ -42,6 +42,11 @@ class SanaeApi(private val base: String, private val token: String) {
     val wsUrl: String
         get() = base.replaceFirst(Regex("^http"), "ws") + "/api/ws?token=" + URLEncoder.encode(token, "UTF-8")
 
+    /** A live call (CallService): the same key as the event stream; `ring` = the call she placed, if any. */
+    fun liveCallUrl(ring: String = ""): String =
+        base.replaceFirst(Regex("^http"), "ws") + "/api/call/live?token=" + URLEncoder.encode(token, "UTF-8") +
+            (if (ring.isNotBlank()) "&ring=" + URLEncoder.encode(ring, "UTF-8") else "")
+
     private fun request(path: String) =
         Request.Builder().url(base + path).header("Authorization", "Bearer $token")
 
