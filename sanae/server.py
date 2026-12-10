@@ -449,7 +449,12 @@ def create_app(rt: Runtime) -> FastAPI:
                 on_text = TagFilter(feed, feel, persona.emotions, persona.gestures)
             return rt.run_command(text, "call", on_text=on_text)
 
-        live = LiveCall(send, send, transcribe, answer, voice_wav, ends=ENDS)
+        def cut(heard):                       # they talked over her: she keeps only what they heard
+            conv = getattr(agent, "conv", None)
+            if conv is not None:
+                conv.cut_last(heard)
+
+        live = LiveCall(send, send, transcribe, answer, voice_wav, ends=ENDS, on_cut=cut)
         call.start()
         line = call.opener(getattr(getattr(ctx, "persona", None), "name", "Sanae"))
         why = "They called you from their phone; you picked up"
