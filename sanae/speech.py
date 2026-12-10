@@ -20,11 +20,27 @@ from typing import Callable
 
 log = logging.getLogger(__name__)
 SENTENCE = re.compile(r"(.+?[.!?…])(?:\s+)", re.S)
+# The first natural pause in a sentence: after a comma or a trailing-off "..."
+PAUSE = re.compile(r"(?:,|\.\.\.|…)\s+")
+
+
+def first_clause(sentence: str, most: int = 6, rest_least: int = 3) -> tuple[str, str] | None:
+    """'Ohhh, so you did open it?' -> ('Ohhh,', 'so you did open it?'): a short opening a slower voice
+    can say while it makes the rest. None if there's no early pause or the rest would be tiny."""
+    for m in PAUSE.finditer(sentence):
+        head, tail = sentence[:m.end()].strip(), sentence[m.end():].strip()
+        if len(head.split()) > most:
+            return None
+        if len(tail.split()) >= rest_least:
+            return head, tail
+    return None
 
 
 class SentenceSpeaker:
-    def __init__(self, say: Callable[[str], str | None]):
+    def __init__(self, say: Callable[[str], str | None], prepare: Callable[[str], None] | None = None):
         self.say = say                        # speaks one sentence; returns "stop"/"wake" if interrupted
+        self.prepare = prepare                # starts making a sentence early (a slower voice)
+        self.split_first = False              # a slower voice: the reply's first sentence goes in two parts
         self.interrupted: str | None = None
         self._buf = ""
         self._segment = ""                     # text spoken during the current model call
@@ -50,8 +66,17 @@ class SentenceSpeaker:
             if _claims(sentence):              # the agent may still correct this reply
                 self._halted = True
                 return
+            parts = [sentence]
+            if self.split_first and not self._segment:
+                parts = list(first_clause(sentence) or parts)
             self._segment += sentence + " "
-            self._q.put(sentence)
+            for part in parts:
+                if self.prepare is not None:
+                    try:
+                        self.prepare(part)
+                    except Exception:
+                        pass
+                self._q.put(part)
 
     def _work(self):
         while True:

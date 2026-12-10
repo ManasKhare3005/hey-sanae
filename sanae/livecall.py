@@ -130,7 +130,8 @@ class LiveCall:
         self.send_json, self.send_bytes = send_json, send_bytes
         self.transcribe, self.answer, self.synth = transcribe, answer, synth
         self.ends, self.clock, self.sleep = ends, clock, sleep
-        self.on_cut = on_cut                   # (what they heard of her last reply) after they talked over her
+        self.on_cut = on_cut
+        self.split_first = False               # her slower GPU voice: start on the first short clause                   # (what they heard of her last reply) after they talked over her
         self._sent: list[tuple[float, str]] = []    # this reply's sentences: (when it starts playing, text)
         self._cut_at: float | None = None
         self._answering = False
@@ -286,6 +287,7 @@ class LiveCall:
         self.last = self.clock()
         self.send_json({"type": "heard", "text": text})
         self.stream = stream = SentenceSpeaker(self._say)
+        stream.split_first = self.split_first
         with self._lock:
             self._sent, self._cut_at = [], None
         self._answering = True

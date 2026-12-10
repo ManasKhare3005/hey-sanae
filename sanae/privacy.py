@@ -128,6 +128,10 @@ class Privacy:
             if m is None:
                 return "Memory is off."
             m.clear(tables[category])
+            if category == "conversations":            # short lines of hers kept as audio (qwenvoice cache)
+                from .config import resolve_path
+
+                shutil.rmtree(resolve_path("data/voice-cache"), ignore_errors=True)
             return f"Deleted all {category}."
         if category == "notes":
             removed = 0

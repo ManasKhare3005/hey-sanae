@@ -190,6 +190,10 @@ class Context:
             self.bus.publish("gpu", {"asleep": self._models_asleep})
         if changed and not value and self.avatar_control is not None:
             self.avatar_control("launch")
+        if changed and value and getattr(self, "speaker", None) is not None:
+            release = getattr(self.speaker, "release_gpu", None)       # her GPU voice unloads too
+            if release is not None:
+                release()
 
 
 def setup_logging(cfg, verbose: bool):
@@ -1305,6 +1309,7 @@ def run_voice(cfg, verbose: bool, tray: bool = False):
     speaker = Speaker(cfg.tts.engine, cfg.tts.piper_voice, cfg.tts.speed, a.output_device, mic=mic,
                       natural_voice=cfg.tts.get("natural_voice", "Microsoft Ava Online"), cfg_tts=dict(cfg.tts))
     speaker.on_speech = lambda action, data: bus.publish("speech", {"action": action, **data})
+    ctx.speaker = speaker                      # the GPU guard and "go to sleep" release her GPU voice through it
     night = cfg.tts.get("night", {"from": "23:00", "until": "06:00"})
     speaker.night = (night.get("from", "23:00"), night.get("until", "06:00")) if night else None
     speaker.sounds = float(cfg.tts.get("sounds", 0.35) or 0)
@@ -1500,7 +1505,9 @@ def run_voice(cfg, verbose: bool, tray: bool = False):
             tally(ctx.memory, ctx.tone)                # daily counts only, for the diary
         beat.set("thinking")
         # Speak each sentence as soon as the model has written it, instead of after the whole reply
-        stream = SentenceSpeaker(say) if a.get("stream_replies", True) else None
+        stream = SentenceSpeaker(say, speaker.prepare) if a.get("stream_replies", True) else None
+        if stream is not None:
+            stream.split_first = hasattr(speaker.piper, "prepare")     # her slower GPU voice starts sooner
         on_text = stream.feed if stream else None
         if on_text is not None and agent.persona is not None:
             from .tags import TagFilter
@@ -1690,6 +1697,10 @@ def run_voice(cfg, verbose: bool, tray: bool = False):
     league = start_league(cfg, ctx, announcements)
     ctx.game_mode = start_game_mode(cfg, ctx, llm, bus, announcements)
     ctx.gpu_guard = start_gpu_guard(cfg, ctx, bus)
+    from . import tts as tts_mod
+
+    # her GPU voice may load only while the GPU is hers to use (not in a game, training, or asleep)
+    tts_mod.GPU_OK = lambda: not ctx.models_asleep and not (ctx.gpu_guard is not None and ctx.gpu_guard.busy)
     from . import services
 
     services.listen(lambda state: bus.publish("services", state))

@@ -435,8 +435,21 @@ class NaturalVoice:
         return self.fallback.synthesize(text)
 
 
-def make_voice(cfg_tts):
-    """The configured voice as an object with synthesize(text) -> (audio, sample_rate)."""
+def make_voice(cfg_tts, allowed=None):
+    """The configured voice as an object with synthesize(text) -> (audio, sample_rate).
+    allowed: () -> bool, False while the GPU is needed elsewhere (only the qwen voice uses the GPU)."""
+    if (cfg_tts.get("engine") or "piper") == "qwen":
+        piper = make_voice({**dict(cfg_tts), "engine": "piper"})
+        try:
+            from .qwenvoice import QwenVoice
+
+            voice = QwenVoice(dict(cfg_tts.get("qwen") or {}), fallback=piper, spellings=cfg_tts.get("spellings"),
+                              allowed=allowed or VOICE_ALLOWED)
+            log.info("voice: %s (Piper while it loads or the GPU is busy)", voice.name)
+            return voice
+        except Exception as exc:
+            log.warning("expressive voice unavailable (%s); using Piper", exc)
+            return piper
     if (cfg_tts.get("engine") or "piper") == "kokoro":
         k = cfg_tts.get("kokoro") or {}
         try:
@@ -463,6 +476,14 @@ def make_voice(cfg_tts):
     return piper
 
 
+def VOICE_ALLOWED() -> bool:
+    """Set by main: may her GPU voice load now? (not during games, training or "go to sleep")"""
+    return GPU_OK()
+
+
+GPU_OK = lambda: True                    # noqa: E731  (main replaces it)
+
+
 class SapiTTS:
     """Windows built-in voice. Zero setup, more robotic."""
 
@@ -484,6 +505,7 @@ class Speaker:
                  natural_voice: str = "Microsoft Ava Online", cfg_tts: dict | None = None):
         self.device = device
         self.mic = mic
+        self._dressed = {}
         self.piper = None     # any voice with synthesize(text) -> (audio, rate): Kokoro, Piper or a natural voice
         self.sapi = None
         if engine in ("piper", "natural", "kokoro"):
@@ -498,6 +520,7 @@ class Speaker:
     night: tuple[str, str] | None = ("23:00", "06:00")   # softer and slower then (tts.night in config.yaml)
     sounds = 0.35       # chance of a little "hehe" / "hmm" / "aw" starting a reply (tts.sounds; 0 = never)
     _fresh = False      # the next line starts a reply (a sound may go in front)
+    _dressed: dict      # prepared sentence -> how it will be said (set in __init__)
     _rng = None
     clock = None        # () -> datetime, for tests
 
@@ -507,6 +530,8 @@ class Speaker:
         self._fresh = self.emotion != "neutral"
         if self.piper is not None and hasattr(self.piper, "style"):
             self.piper.style = STYLES[self.emotion]
+        if self.piper is not None and hasattr(self.piper, "mood"):
+            self.piper.mood = self.emotion
 
     def _dress(self, text: str) -> str:
         """Right before speaking: the night voice if it's late, and maybe a little sound in front."""
@@ -517,11 +542,41 @@ class Speaker:
             base = STYLES.get(self.emotion, STYLES["neutral"])
             now = self.clock() if self.clock else dt.datetime.now()
             self.piper.style = night_style(base) if at_night(now, self.night) else base
+        dressed = self.__dict__.setdefault("_dressed", {})
+        if text in dressed:                             # decided when it was prepared
+            return dressed.pop(text)
         if self._fresh:
             self._fresh = False
             self._rng = self._rng or random.Random()
             text = with_sound(text, self.emotion, self._rng, self.sounds)
         return text
+
+    def prepare(self, text: str):
+        """The next sentence, so a slower voice can make it while this one plays."""
+        prep = getattr(self.piper, "prepare", None)
+        if prep is not None:
+            try:
+                import random
+
+                text = clean_for_speech(text)
+                dressed = text
+                if self._fresh:                          # the little sound in front is decided now, once
+                    self._fresh = False
+                    self._rng = self._rng or random.Random()
+                    dressed = with_sound(text, self.emotion, self._rng, self.sounds)
+                memo = self.__dict__.setdefault("_dressed", {})
+                memo[text] = dressed
+                while len(memo) > 8:
+                    memo.pop(next(iter(memo)))
+                prep(dressed)
+            except Exception as exc:
+                log.debug("prepare failed: %s", exc)
+
+    def release_gpu(self):
+        """The GPU is needed elsewhere: her GPU voice unloads (Piper speaks meanwhile)."""
+        release = getattr(self.piper, "release", None)
+        if release is not None:
+            release()
 
     def backchannel(self, volume: float = 0.45):
         """A soft "uh huh" while the user pauses mid-thought. The mic is muted for the half second

@@ -337,7 +337,10 @@ def create_app(rt: Runtime) -> FastAPI:
                 speech["tts"] = make_voice(cfg.tts)              # same voice as the laptop (Kokoro / Piper / Ava)
                 if speech["tts"] is None:
                     raise HTTPException(503, "no voice available")
-            audio, sr = speech["tts"].synthesize(text)
+            voice = speech["tts"]
+            if hasattr(voice, "mood"):                                # the expressive voice acts her emotion
+                voice.mood = speech.get("mood") or "neutral"
+            audio, sr = voice.synthesize(text)
         return remote.encode_wav(audio, sr)
 
     @app.post("/api/speak")
@@ -437,6 +440,7 @@ def create_app(rt: Runtime) -> FastAPI:
 
         def answer(text, feed):
             call.touch()
+            speech["mood"] = "neutral"
             on_text = feed
             persona = getattr(agent, "persona", None)
             if persona is not None:
@@ -444,6 +448,7 @@ def create_app(rt: Runtime) -> FastAPI:
                     if agent.calm is not None:
                         t.emotion, t.gestures = agent.calm(t.emotion, t.gestures)
                     if t.emotion:
+                        speech["mood"] = t.emotion                 # her voice acts it
                         send({"type": "emotion", "emotion": t.emotion})
 
                 on_text = TagFilter(feed, feel, persona.emotions, persona.gestures)
@@ -455,6 +460,7 @@ def create_app(rt: Runtime) -> FastAPI:
                 conv.cut_last(heard)
 
         live = LiveCall(send, send, transcribe, answer, voice_wav, ends=ENDS, on_cut=cut)
+        live.split_first = (cfg.tts.get("engine") or "") == "qwen"
         call.start()
         line = call.opener(getattr(getattr(ctx, "persona", None), "name", "Sanae"))
         why = "They called you from their phone; you picked up"
