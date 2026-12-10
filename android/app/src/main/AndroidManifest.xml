@@ -27,6 +27,9 @@
     <!-- Phone powers: each is off until granted in Sanae → Settings → Phone powers -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.CALL_PHONE" />
+    <!-- She calls you: her calls go through Android's calling system as a self-managed app -->
+    <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -189,11 +192,22 @@
             android:name=".CallService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+        <!-- She calls you (Ringer.kt) -->
+        <service
+            android:name=".SanaeConnectionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_TELECOM_CONNECTION_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.ConnectionService" />
+            </intent-filter>
+        </service>
+        <receiver android:name=".RingReceiver" android:exported="false" />
         <activity
             android:name=".CallActivity"
             android:exported="false"
             android:launchMode="singleTop"
             android:showWhenLocked="true"
+            android:turnScreenOn="true"
             android:theme="@style/Theme.Sanae" />
 
         <service

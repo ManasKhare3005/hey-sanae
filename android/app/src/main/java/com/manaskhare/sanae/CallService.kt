@@ -155,6 +155,7 @@ class CallService : Service() {
         socket?.let { runCatching { it.send("{\"type\":\"bye\"}"); it.close(1000, "bye") } }
         socket = null
         CallRoute.end(this)
+        Ringer.ended()                                     // her call through Android's calling system ends too
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
