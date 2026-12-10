@@ -167,3 +167,53 @@ def test_the_live_endpoint(monkeypatch):
         assert got[:2] == ["speech", "heard"] and "wav" in got
         assert seen == [("let's talk", "call")]
         ws.send_json({"type": "bye"})
+
+
+def test_a_dangling_turn_waits_for_the_rest():
+    heard = iter(["By the way.", "what other words do you know?"])
+    got = []
+    phone = Phone()
+    t = {"now": 0.0}
+
+    def answer(text, feed):
+        got.append(text)
+        return "Sora, tsuki and neko."
+
+    call = LiveCall(phone.json, phone.bytes, lambda a: next(heard), answer, wav, clock=lambda: t["now"],
+                    threaded=False, sleep=lambda s: t.__setitem__("now", t["now"] + s))
+    call._q.put(np.zeros(1600, np.float32))           # the rest arrives while it waits
+    call.turn(np.zeros(1600, np.float32))
+    assert got == ["By the way. what other words do you know?"]
+
+
+def test_a_finished_turn_doesnt_wait():
+    call, phone = make(heard="How was your day?")
+    t0 = __import__("time").time()
+    call.turn(np.zeros(1600, np.float32))
+    assert __import__("time").time() - t0 < 1.0
+
+
+def test_talking_over_her_trims_what_she_remembers():
+    cuts = []
+    t = {"now": 0.0}
+    phone = Phone()
+    call = LiveCall(phone.json, phone.bytes, lambda a: "talk to animals", lambda text, feed: (
+        feed("Great choice! "), feed("I'd pick that too. "), feed("Next one: unlimited money or time? "),
+        "Great choice! I'd pick that too. Next one: unlimited money or time?")[-1],
+        wav, clock=lambda: t["now"], threaded=False, on_cut=cuts.append)
+    call.turn(np.zeros(1600, np.float32))
+    call.stream._q.join()
+    first = call._sent[0][0]
+    t["now"] = first + 0.05                            # they cut in during the first sentence (0.13 s long)
+    call.barge()
+    assert cuts == ["Great choice!"]
+
+
+def test_conversation_cut_last():
+    from sanae.conversation import Conversation
+
+    c = Conversation()
+    c.add([{"role": "user", "content": "talk to animals"},
+           {"role": "assistant", "content": "[happy] Great choice! Next one: money or time?"}])
+    c.cut_last("Great choice!")
+    assert c.turns[-1][-1]["content"].startswith("Great choice! — (they talked over you")

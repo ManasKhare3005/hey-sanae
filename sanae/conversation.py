@@ -282,6 +282,16 @@ class Conversation:
             self.times.append(self.clock())
         self._save()
 
+    def cut_last(self, heard: str):
+        """They talked over her: her last reply stays only as far as they heard it, or she'd take
+        their next words as the answer to a question they never heard."""
+        with self.lock:
+            if not self.turns or not self.turns[-1] or self.turns[-1][-1].get("role") != "assistant":
+                return
+            last = self.turns[-1][-1]
+            last["content"] = (heard.strip() + " — (they talked over you here and didn't hear the rest)").strip()
+        self._save()
+
     def clear(self):
         with self.lock:
             self.turns.clear()

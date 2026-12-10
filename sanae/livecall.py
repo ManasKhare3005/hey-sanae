@@ -31,6 +31,11 @@ RATE = 16000
 CHUNK = 320                     # 20 ms
 QUIET_S = 180                   # nobody talked for 3 minutes: the call ends
 JUNK = {"", "you", "uh", "um", "hmm", "thank you", "thanks", "bye bye bye"}
+# A turn that stops on a word like this isn't finished: "By the way." ... "what other words do you know?"
+DANGLING = re.compile(r"^\W*(?:by the way|so|and|but|also|wait|hold on|um+|uh+|well|okay so|actually|i mean|oh|hmm+|like|"
+                      r"one (?:more )?thing|you know what)\W*$|\b(?:and|but|so|because|or|the|a|an|to|of|with|like|um|uh|"
+                      r"my|your|if|that|is|was)\W*$", re.I)
+MORE_S = 2.5                    # how long to wait for the rest after a dangling turn
 
 
 def rms(x: np.ndarray) -> float:
@@ -56,6 +61,11 @@ class Endpointer:
         self._frames: list[np.ndarray] = []
         self._in = False
         self._loud_run = self._silent = self._voiced = self._total = 0.0
+        self.while_speaking: list[float] = []          # mic levels while she talks (tuning the barge-in)
+
+    @property
+    def in_speech(self) -> bool:
+        return self._in
 
     def threshold(self, barge: bool = False) -> float:
         if barge:
@@ -80,6 +90,8 @@ class Endpointer:
         if not self._in:
             self._pre.append(c)
             barge = self.is_speaking()
+            if barge:
+                self.while_speaking.append(r)
             if r > self.threshold(barge):
                 self._loud_run += dt
             else:
@@ -114,10 +126,14 @@ class LiveCall:
     synth(sentence) -> WAV bytes."""
 
     def __init__(self, send_json, send_bytes, transcribe, answer, synth, ends: re.Pattern | None = None,
-                 clock=time.time, threaded: bool = True):
+                 clock=time.time, threaded: bool = True, on_cut=None, sleep=time.sleep):
         self.send_json, self.send_bytes = send_json, send_bytes
         self.transcribe, self.answer, self.synth = transcribe, answer, synth
-        self.ends, self.clock = ends, clock
+        self.ends, self.clock, self.sleep = ends, clock, sleep
+        self.on_cut = on_cut                   # (what they heard of her last reply) after they talked over her
+        self._sent: list[tuple[float, str]] = []    # this reply's sentences: (when it starts playing, text)
+        self._cut_at: float | None = None
+        self._answering = False
         self.endpointer = Endpointer(self.is_speaking)
         self.stream: SentenceSpeaker | None = None
         self.ended = False
@@ -142,8 +158,10 @@ class LiveCall:
             return "stop" if stream is not None and stream.interrupted else None
         with self._lock:
             now = self.clock()
-            self._speak_until = max(self._speak_until, now) + wav_seconds(wav)
+            starts = max(self._speak_until, now)
+            self._speak_until = starts + wav_seconds(wav)
             self._speaking = True
+            self._sent.append((starts, sentence))
         self.send_json({"type": "say", "text": sentence})
         self.send_bytes(wav)
         return None
@@ -169,9 +187,22 @@ class LiveCall:
         if not self.ended and not self.is_speaking() and self._q.empty() and self.clock() - self.last > QUIET_S:
             self.end()
 
+    def levels(self) -> str:
+        """Mic levels heard while she talked, against what a barge-in needs (for the log)."""
+        x = self.endpointer.while_speaking
+        self.endpointer.while_speaking = []
+        if not x:
+            return ""
+        a = np.array(x)
+        return (f"mic while she talked: p50 {np.percentile(a, 50):.0f} p90 {np.percentile(a, 90):.0f} max {a.max():.0f} "
+                f"over {len(a) * CHUNK / RATE:.1f} s; barge needs {self.endpointer.threshold(True):.0f} for "
+                f"{self.endpointer.barge_s} s (noise {self.endpointer.noise:.0f})")
+
     def on_message(self, msg: dict):
         kind = msg.get("type")
         if kind == "played":
+            if s := self.levels():
+                log.info("live call: %s", s)
             with self._lock:
                 self._speaking = False
         elif kind == "bye":
@@ -179,11 +210,31 @@ class LiveCall:
 
     def barge(self):
         """You talked over her: stop now, and drop the rest of this reply."""
+        log.info("live call: talked over her (%s)", self.levels() or "no levels")
         with self._lock:
             self._speaking = False
+            self._cut_at = self.clock()
         if self.stream is not None:
             self.stream.interrupted = "stop"
         self.send_json({"type": "stop"})
+        if not self._answering:                # the reply is already in the chat: trim it now
+            self._apply_cut()
+
+    def heard_of_reply(self) -> str:
+        """The sentences of her last reply that had started playing when they cut in."""
+        at = self._cut_at
+        return " ".join(s for start, s in self._sent if at is None or start <= at)
+
+    def _apply_cut(self):
+        if self._cut_at is None or not self._sent:
+            return
+        heard = self.heard_of_reply()
+        self._cut_at = None
+        if self.on_cut is not None:
+            try:
+                self.on_cut(heard)
+            except Exception:
+                log.exception("live call: couldn't trim her reply")
 
     def end(self, tell: bool = True):
         if self.ended:
@@ -205,15 +256,46 @@ class LiveCall:
                 log.exception("live call: a turn failed")
                 self.send_json({"type": "error", "text": "Sorry, I lost that. Say it again?"})
 
+    def _rest(self, text: str) -> str:
+        """They kept talking (or stopped on "by the way"): wait for the rest and make it one turn."""
+        deadline = self.clock() + (MORE_S if DANGLING.search(text) else 0.0)
+        while not self.ended:
+            if not self._q.empty() or self.endpointer.in_speech:
+                try:
+                    nxt = self._q.get(timeout=30)
+                except queue.Empty:
+                    break
+                if nxt is None:
+                    self._q.put(None)
+                    break
+                more = (self.transcribe(nxt) or "").strip()
+                if more.lower().strip(" .!?,") not in JUNK:
+                    text = f"{text} {more}".strip()
+                deadline = self.clock() + (MORE_S if DANGLING.search(text) else 0.0)
+            elif self.clock() < deadline:
+                self.sleep(0.05)
+            else:
+                break
+        return text
+
     def turn(self, audio: np.ndarray):
         text = (self.transcribe(audio) or "").strip()
+        text = self._rest(text)
         if text.lower().strip(" .!?,") in JUNK:
             return
         self.last = self.clock()
         self.send_json({"type": "heard", "text": text})
         self.stream = stream = SentenceSpeaker(self._say)
-        reply = self.answer(text, stream.feed)
-        cut = stream.finish(reply or "")
+        with self._lock:
+            self._sent, self._cut_at = [], None
+        self._answering = True
+        try:
+            reply = self.answer(text, stream.feed)
+            cut = stream.finish(reply or "")
+        finally:
+            self._answering = False
+        if cut:
+            self._apply_cut()
         end = bool(self.ends.search(text)) if self.ends is not None else False
         self.send_json({"type": "done", "reply": reply or "", "end": end, "cut": bool(cut)})
         if end:
