@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
@@ -59,11 +60,46 @@ class CallActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        if (CallState.phase.value == CallPhase.ENDED) CallService.start(this)
+        val incoming = intent.getBooleanExtra(EXTRA_INCOMING, false)
+        if (!incoming && CallState.phase.value == CallPhase.ENDED) CallService.start(this)
         val activity = this
-        setContent { SanaeTheme { AppBackground(glowAt = 0.35f) { CallScreen(Persona.name(activity), onHangUp = {
-            CallService.hangUp(activity); activity.finish()
-        }) } } }
+        setContent { SanaeTheme { AppBackground(glowAt = 0.35f) {
+            val ring by Ringer.ringing.collectAsState()
+            val phase by CallState.phase.collectAsState()
+            val r = ring
+            if (r != null && phase == CallPhase.ENDED) {
+                IncomingScreen(Persona.name(activity), r.why, onAnswer = { Ringer.answer(activity) },
+                               onDecline = { Ringer.decline(activity); activity.finish() })
+            } else {
+                if (incoming && r == null && phase == CallPhase.ENDED) {
+                    LaunchedEffect(Unit) { delay(1500); if (Ringer.ringing.value == null && CallState.phase.value == CallPhase.ENDED) activity.finish() }
+                }
+                CallScreen(Persona.name(activity), onHangUp = { CallService.hangUp(activity); activity.finish() })
+            }
+        } } }
+    }
+
+    companion object { const val EXTRA_INCOMING = "incoming" }
+}
+
+/** She's calling: her face, why, and the two buttons. Android's own ringing plays meanwhile. */
+@Composable
+fun IncomingScreen(name: String, why: String, onAnswer: () -> Unit, onDecline: () -> Unit) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 26.dp),
+           horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.height(28.dp))
+        Text(name, style = DisplayStyle, color = Text1, fontSize = 40.sp)
+        Label("calling you…", color = Accent0, modifier = Modifier.padding(top = 4.dp))
+        Box(Modifier.fillMaxWidth().height(320.dp), contentAlignment = Alignment.Center) {
+            LiveFace("happy", Phase.SPEAKING, 0.4f, 180.dp)
+        }
+        Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (why.isNotBlank()) Text("You asked her to call you to $why.", color = Text2, fontSize = 15.sp, textAlign = TextAlign.Center)
+        }
+        Row(Modifier.padding(bottom = 36.dp), horizontalArrangement = Arrangement.spacedBy(48.dp), verticalAlignment = Alignment.CenterVertically) {
+            RoundButton(Icons.Filled.CallEnd, "Decline", Red, Color.White, onClick = onDecline)
+            RoundButton(Icons.Filled.Call, "Answer", Color(0xFF3DDC97), Color.Black, onClick = onAnswer)
+        }
     }
 }
 

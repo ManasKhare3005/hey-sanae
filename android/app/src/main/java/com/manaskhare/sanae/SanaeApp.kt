@@ -44,6 +44,13 @@ class SanaeApp : Application() {
                     description = "While a lecture or meeting is being recorded on the phone"
                     setShowBadge(false)
                 },
+                NotificationChannel(CH_RING, "Her calls", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "When she calls you (you asked her to: \"call me at 8:30\")"
+                    setSound(android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE),
+                             android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                                 .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                    enableVibration(true)
+                },
                 NotificationChannel(CH_ALARM, "Morning alarm", NotificationManager.IMPORTANCE_HIGH).apply {
                     description = "The alarm she sets at wind-down"
                     setSound(android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM),
@@ -71,6 +78,7 @@ class SanaeApp : Application() {
         const val CH_RECORD = "recording"
         const val CH_CHAT = "messages"
         const val CH_ALARM = "alarm"
+        const val CH_RING = "ring"
 
         /** Start (or poke) the foreground service that keeps the WebSocket open. */
         fun startLink(context: Context) {

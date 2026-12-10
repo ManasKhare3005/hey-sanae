@@ -204,6 +204,7 @@ class SanaeService : Service() {
             "phone_open" -> openLink(data.optString("url"), data.optString("title"))
             // gaming for 2 h+: a buzz on the phone, which the Galaxy Watch mirrors
             "nudge" -> notify(SanaeApp.CH_REMINDER, Persona.name(this), data.optString("text"))
+            "ring" -> Ringer.handle(this, data)               // she's calling you (calls.py)
             "alert" -> showAlert(event.optDouble("ts"), data)
             "text" -> showText(event.optDouble("ts"), data)
             "phone_action" -> {
