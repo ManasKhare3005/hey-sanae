@@ -6,25 +6,24 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.media.AudioAttributes
-import android.media.MediaPlayer
 import android.os.Build
 import android.os.IBinder
-import android.util.Base64
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withContext
-import java.io.File
-import kotlin.coroutines.resume
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okio.ByteString
+import okio.ByteString.Companion.toByteString
+import org.json.JSONObject
 
 enum class CallPhase { CONNECTING, LISTENING, THINKING, SPEAKING, MUTED, ENDED }
 
@@ -41,15 +40,20 @@ object CallState {
 }
 
 /**
- * A voice call with her: listen (stops at a pause) -> POST /api/call/turn -> play her voice ->
- * listen again, in a foreground service so it keeps going with the screen off or the app closed.
- * Ends on "Hang up", when she hears bye, or when the laptop can't be reached.
+ * A live call with her, like an online call: the mic streams to the laptop the whole time over
+ * one WebSocket (/api/call/live) and her reply comes back sentence by sentence, so she starts
+ * talking after her first sentence. Talk over her and she stops. Runs in a foreground service so
+ * it keeps going with the screen off or the app closed. Ends on "Hang up", when she hears bye,
+ * or when the laptop can't be reached.
  */
 class CallService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var loop: Job? = null
-    private var recorder: Recorder? = null
-    private var player: MediaPlayer? = null
+    private var socket: WebSocket? = null
+    private var mic: LiveMic? = null
+    private var player: LivePlayer? = null
+    @Volatile private var endAfterPlaying = false
+    @Volatile private var newTurn = true
+    @Volatile private var ended = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -61,101 +65,80 @@ class CallService : Service() {
         val n = notification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         else startForeground(ID, n)
-        if (loop?.isActive != true) loop = scope.launch { talk() }
+        if (socket == null) connect(intent?.getStringExtra(EXTRA_RING).orEmpty())
         return START_NOT_STICKY
     }
 
-    private suspend fun talk() {
-        val api = SanaeApi.from(Prefs(this)) ?: return fail("Pair with your laptop first.")
+    private fun connect(ring: String) {
+        val prefs = Prefs(this)
+        val api = SanaeApi.from(prefs) ?: return fail("Pair with your laptop first.")
+        ended = false
         CallState.apply { phase.value = CallPhase.CONNECTING; heard.value = ""; reply.value = ""; error.value = ""; muted = false }
         CallState.startedAt = System.currentTimeMillis()
-        val hello = runCatching { org.json.JSONObject(api.raw("POST", "/api/call/start")) }.getOrElse {
-            return fail("Can't reach your laptop. Is it on, with Sanae and Tailscale running?")
-        }
-        say(hello)
-        var quiet = 0
-        while (scope.isActive && CallState.phase.value != CallPhase.ENDED) {
-            if (CallState.muted) { CallState.phase.value = CallPhase.MUTED; delay(300); continue }
-            CallState.phase.value = CallPhase.LISTENING
-            val wav = listen()
-            if (CallState.phase.value == CallPhase.ENDED) break
-            if (wav.isEmpty()) { if (++quiet >= 6) break else continue }       // ~3 minutes of nothing
-            quiet = 0
-            CallState.phase.value = CallPhase.THINKING
-            val res = runCatching { api.callTurn(wav) }.getOrNull()
-            if (res == null) {
-                CallState.error.value = "Lost the laptop for a moment…"
-                delay(1500)
-                if (runCatching { api.ping() }.isFailure) return fail("The laptop stopped answering, so the call ended.")
-                continue
+        CallRoute.begin(this)
+        player = LivePlayer(onDrained = ::drained)
+        val req = Request.Builder().url(api.liveCallUrl(ring)).build()
+        socket = SanaeApi.http.newWebSocket(req, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                mic = LiveMic { pcm -> if (!CallState.muted) webSocket.send(pcm.toByteString()) }.also { it.start() }
+                scope.launch { while (!ended) { CallState.level.value = mic?.level ?: 0f; delay(60) } }
             }
-            CallState.error.value = ""
-            if (res.optString("heard").isBlank()) continue
-            CallState.heard.value = res.optString("heard")
-            say(res)
-            if (res.optBoolean("end")) break
-        }
-        hangUp()
-    }
 
-    /** Records until a pause (or 30 s). Empty if nothing was said. */
-    private suspend fun listen(): ByteArray = suspendCancellableCoroutine { cont ->
-        val r = Recorder(onAutoStop = {
-            scope.launch {                  // off the recorder's own thread (stop() waits for it)
-                val wav = recorder?.stop() ?: ByteArray(0)
-                recorder = null
-                if (cont.isActive) cont.resume(wav)
+            override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                player?.enqueue(bytes.toByteArray())
+                CallState.phase.value = CallPhase.SPEAKING
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) = message(JSONObject(text))
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                if (!ended) fail(if (CallState.phase.value == CallPhase.CONNECTING)
+                    "Can't reach your laptop. Is it on, with Sanae and Tailscale running?"
+                    else "Lost the laptop, so the call ended.")
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (!ended) hangUp()
             }
         })
-        recorder = r
-        runCatching { r.start() }.onFailure {
-            recorder = null
-            CallState.error.value = "Mic unavailable: ${it.message}"
-            if (cont.isActive) cont.resume(ByteArray(0))
-            return@suspendCancellableCoroutine
-        }
-        scope.launch {                      // the mic level for the screen, and hang-up / mute while listening
-            while (recorder === r) {
-                CallState.level.value = r.level
-                if (CallState.phase.value == CallPhase.ENDED || CallState.muted) {
-                    recorder = null
-                    r.stop()
-                    if (cont.isActive) cont.resume(ByteArray(0))
-                }
-                delay(60)
+    }
+
+    private fun message(m: JSONObject) {
+        when (m.optString("type")) {
+            "say" -> {
+                val s = m.optString("text")
+                CallState.reply.value = if (newTurn) s else (CallState.reply.value + " " + s).trim()
+                newTurn = false
+                CallState.error.value = ""
             }
-            CallState.level.value = 0f
+            "emotion" -> CallState.emotion.value = m.optString("emotion")
+            "speech" -> if (!CallState.muted) CallState.phase.value = CallPhase.LISTENING
+            "heard" -> {
+                CallState.heard.value = m.optString("text")
+                newTurn = true
+                CallState.phase.value = CallPhase.THINKING
+            }
+            "stop" -> {                                    // you talked over her
+                player?.flush()
+                CallState.phase.value = CallPhase.LISTENING
+            }
+            "done" -> {
+                if (m.optBoolean("end")) endAfterPlaying = true
+                if (player?.playing != true) drained()
+            }
+            "end" -> {
+                endAfterPlaying = true
+                if (player?.playing != true) hangUp()
+            }
+            "error" -> CallState.error.value = m.optString("text")
         }
     }
 
-    private suspend fun say(res: org.json.JSONObject) {
-        CallState.reply.value = res.optString("reply")
-        CallState.emotion.value = res.optString("emotion")
-        val audio = res.optString("audio")
-        if (audio.isBlank()) return
-        CallState.phase.value = CallPhase.SPEAKING
-        val file = File(cacheDir, "call.wav").apply { writeBytes(Base64.decode(audio, Base64.DEFAULT)) }
-        withContext(Dispatchers.Main) {
-            suspendCancellableCoroutine { cont ->
-                val p = MediaPlayer()
-                player = p
-                runCatching {
-                    p.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-                    p.setDataSource(file.path)
-                    p.setOnCompletionListener { done(p); if (cont.isActive) cont.resume(Unit) }
-                    p.setOnErrorListener { _, _, _ -> done(p); if (cont.isActive) cont.resume(Unit); true }
-                    p.prepare()
-                    p.start()
-                }.onFailure { done(p); if (cont.isActive) cont.resume(Unit) }
-                cont.invokeOnCancellation { done(p) }
-            }
-        }
-    }
-
-    private fun done(p: MediaPlayer) {
-        runCatching { p.release() }
-        if (player === p) player = null
+    /** Everything she said has been heard: tell the laptop (it listens normally again). */
+    private fun drained() {
+        socket?.send("{\"type\":\"played\"}")
+        if (endAfterPlaying) return hangUp()
+        CallState.phase.value = if (CallState.muted) CallPhase.MUTED else CallPhase.LISTENING
     }
 
     private fun fail(why: String) {
@@ -164,19 +147,21 @@ class CallService : Service() {
     }
 
     private fun hangUp() {
-        val was = CallState.phase.value
+        if (ended && socket == null) { stopSelf(); return }
+        ended = true
         CallState.phase.value = CallPhase.ENDED
-        recorder?.stop(); recorder = null
-        player?.let { runCatching { it.stop() }; done(it) }
-        if (was != CallPhase.ENDED) scope.launch { runCatching { SanaeApi.from(Prefs(this@CallService))?.raw("POST", "/api/call/end") } }
+        mic?.stop(); mic = null
+        player?.release(); player = null
+        socket?.let { runCatching { it.send("{\"type\":\"bye\"}"); it.close(1000, "bye") } }
+        socket = null
+        CallRoute.end(this)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
     override fun onDestroy() {
-        CallState.phase.value = CallPhase.ENDED
-        recorder?.stop()
-        player?.let { done(it) }
+        if (!ended) hangUp()
+        scope.cancel()
         super.onDestroy()
     }
 
@@ -200,10 +185,12 @@ class CallService : Service() {
     companion object {
         const val ID = 7200
         const val ACTION_HANG_UP = "com.manaskhare.sanae.HANG_UP"
+        const val EXTRA_RING = "ring"
 
-        fun start(context: Context) {
+        /** `ring`: the id of a call she placed (you picked up); empty when you call her. */
+        fun start(context: Context, ring: String = "") {
             CallState.phase.value = CallPhase.CONNECTING
-            ContextCompat.startForegroundService(context, Intent(context, CallService::class.java))
+            ContextCompat.startForegroundService(context, Intent(context, CallService::class.java).putExtra(EXTRA_RING, ring))
         }
 
         fun hangUp(context: Context) {
