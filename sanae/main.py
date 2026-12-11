@@ -1725,6 +1725,11 @@ def run_voice(cfg, verbose: bool, tray: bool = False):
             ctx.models_asleep = True                 # also tells the avatar (event "gpu")
             bus.publish("status", {"models": "asleep"})
 
+        def wake_models():
+            ctx.models_asleep = False                # the avatar wakes (or comes back) too
+            bus.publish("status", {"models": "awake"})
+            threading.Thread(target=llm.preload, args=(cfg.llm.fast_model,), daemon=True).start()
+
         def toggle_avatar():
             avatar_control("toggle")
 
@@ -1733,7 +1738,8 @@ def run_voice(cfg, verbose: bool, tray: bool = False):
 
         tray_icon = Tray(cfg.assistant.name, f"http://{d.get('host', '127.0.0.1')}:{d.get('port', 8765)}",
                          sleep_models, controls, *((toggle_avatar, reset_avatar) if (cfg.get("avatar", {}) or {}).get("enabled")
-                                                   else (None, None))).start()
+                                                   else (None, None)),
+                         wake=wake_models, asleep=lambda: ctx.models_asleep).start()
     if not os.environ.get("SANAE_QUIET_START"):    # set by restarts at night / in the background
         speaker.wait_voice(30)                             # her first words in her own voice (~15 s to load)
         persona = getattr(agent, "persona", None)          # "Hey, I'm back!" (persona.yaml notify.back)

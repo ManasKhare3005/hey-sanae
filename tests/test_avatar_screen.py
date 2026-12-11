@@ -29,3 +29,14 @@ def test_the_laptop_screen_is_never_hers_and_off_means_off():
 def test_a_named_screen_by_its_edid_code():
     assert choose([LAPTOP, DESK, MINI], "del4321") == DESK
     assert choose([LAPTOP, MINI], "DEL4321") is None
+
+
+def test_the_tray_wakes_her_after_sleep():
+    from sanae.tray import Tray
+
+    state = {"asleep": False, "calls": []}
+    tray = Tray("Sanae", "http://x", lambda: (state.update(asleep=True), state["calls"].append("sleep")),
+                wake=lambda: (state.update(asleep=False), state["calls"].append("wake")), asleep=lambda: state["asleep"])
+    tray._sleep_or_wake()
+    tray._sleep_or_wake()
+    assert state["calls"] == ["sleep", "wake"]
