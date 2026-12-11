@@ -12,6 +12,15 @@
       background: rgba(6, 10, 19, 0.85); color: #67e8f9; font: 11px/1.45 Consolas, monospace; white-space: pre;
     }
     body.debug #stats { display: block; }
+    /* her own screen (?stage=1): a soft room behind her, by time of day */
+    body.stage { user-select: none; -webkit-user-select: none; touch-action: manipulation; cursor: default;
+      background: radial-gradient(ellipse 55% 75% at 50% 62%, var(--glow) 0%, transparent 70%),
+                  linear-gradient(180deg, var(--top) 0%, var(--bottom) 100%); transition: background 2s; }
+    body.stage::after { content: ""; position: fixed; inset: 0; pointer-events: none;
+      background: radial-gradient(ellipse 120% 90% at 50% 45%, transparent 60%, rgba(0, 0, 0, 0.35) 100%); }
+    body.stage[data-sky="day"]     { --top: #9ec5e8; --bottom: #e9eef7; --glow: rgba(255, 244, 220, 0.75); }
+    body.stage[data-sky="evening"] { --top: #3b3a6b; --bottom: #c98a8a; --glow: rgba(255, 196, 150, 0.45); }
+    body.stage[data-sky="night"]   { --top: #060a13; --bottom: #141d3a; --glow: rgba(34, 211, 238, 0.18); }
   </style>
 </head>
 <body>

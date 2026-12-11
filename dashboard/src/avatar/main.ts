@@ -17,6 +17,8 @@
  *   ?close_asleep=8  models asleep this long (s) -> close the window (0 = never); Sanae reopens it
  *   ?season=0    no seasonal looks (hats, clips, late-night bun, sleepy eyes; see season.ts)
  *   ?date=2026-10-31T23:30   pretend it's then (seasonal looks, for checks)
+ *   ?stage=1     her own screen (a small second display she fills): a background, no outline,
+ *                touch friendly (tap = talk, double tap = the Sanae app)
  * Mouse: a click on him = talk to Sanae (like the wake word), a double click opens the Sanae app, a drag
  * moves him (the window remembers where). When the pointer is near, he looks at it.
  * Every 2 s the stats are also handed to the desktop window (window.pywebview.api.report) so the
@@ -50,6 +52,18 @@ const BUBBLE = Number(params.get("bubble") || 0);
 const CLOSE_ASLEEP_S = Number(params.get("close_asleep") || 0);
 const SEASON = params.get("season") !== "0";
 const FAKE_DATE = params.get("date") ? new Date(params.get("date") as string) : null;
+const STAGE = params.get("stage") === "1";
+if (STAGE) {
+  document.body.classList.add("stage");
+  window.addEventListener("contextmenu", (e) => e.preventDefault());    // a long press on the touch screen
+  // her room follows the time of day (day / evening / night), checked every 5 minutes
+  const tint = () => {
+    const h = (FAKE_DATE ?? new Date()).getHours();
+    document.body.dataset.sky = h >= 7 && h < 17 ? "day" : h >= 17 && h < 20 ? "evening" : "night";
+  };
+  tint();
+  setInterval(tint, 300_000);
+}
 if (DEBUG) document.body.classList.add("debug");
 
 // ----- renderer: transparent, low-power GPU preferred, supersampled (the window is small) -----
@@ -289,7 +303,7 @@ function frame(now: number) {
     behaviour.face.apply();                                     // after vrm.update: brows, eyes, mouth corners
   }
   renderer.render(scene, camera);
-  if (vrm && behaviour && switches.shape) {
+  if (vrm && behaviour && switches.shape && !STAGE) {         // her own screen: the whole window is hers
     if (behaviour.armSpeed > ARMS_FAST) {        // arms on the move: the whole window, so nothing is clipped
       if (now > wholeUntil) sendWhole();
       wholeUntil = now + 400;
