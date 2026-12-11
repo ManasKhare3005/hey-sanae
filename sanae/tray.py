@@ -1,7 +1,7 @@
 """System tray icon for background mode (started by install_autostart.ps1 at login).
 
 Menu: open the Sanae window (or the dashboard in a browser), pause/resume listening, put the models to sleep (free the GPU,
-e.g. before gaming), quit. The voice loop reads `paused` and `quit` between audio frames.
+e.g. before gaming) and wake them again, quit. The voice loop reads `paused` and `quit` between audio frames.
 """
 from __future__ import annotations
 
@@ -41,12 +41,15 @@ def _icon_image(paused: bool = False):
 
 class Tray:
     def __init__(self, name: str, dashboard_url: str, free_gpu: Callable[[], None], controls=None,
-                 toggle_avatar: Callable[[], None] | None = None, reset_avatar: Callable[[], None] | None = None):
+                 toggle_avatar: Callable[[], None] | None = None, reset_avatar: Callable[[], None] | None = None,
+                 wake: Callable[[], None] | None = None, asleep: Callable[[], bool] | None = None):
         from .events import Controls
 
         self.name = name
         self.url = dashboard_url
         self.free_gpu = free_gpu
+        self.wake = wake                            # models back (the menu item flips while they sleep)
+        self.asleep = asleep or (lambda: False)
         self.toggle_avatar = toggle_avatar
         self.reset_avatar = reset_avatar
         self.controls = controls or Controls()
@@ -65,7 +68,8 @@ class Tray:
             item(f"Open {self.name}", self._open, default=True),
             item("Open in browser", lambda: webbrowser.open(self.url)),
             item(lambda _: "Resume listening" if self.paused.is_set() else "Pause listening", self._toggle),
-            item("Sleep models (free GPU)", lambda: self._safe(self.free_gpu)),
+            item(lambda _: "Wake her up (load models)" if self.wake and self.asleep() else "Sleep models (free GPU)",
+                 self._sleep_or_wake),
             *([item("Show / hide avatar", lambda: self._safe(self.toggle_avatar))] if self.toggle_avatar else []),
             *([item("Reset avatar position", lambda: self._safe(self.reset_avatar))] if self.reset_avatar else []),
             pystray.Menu.SEPARATOR,
@@ -74,6 +78,11 @@ class Tray:
         self.icon = pystray.Icon("sanae", _icon_image(), f"{self.name}: listening", menu)
         self.icon.run_detached()
         return self
+
+    def _sleep_or_wake(self):
+        self._safe(self.wake if self.wake and self.asleep() else self.free_gpu)
+        if self.icon is not None:
+            self.icon.update_menu()
 
     def _open(self):
         """Sanae's own window (falls back to the browser if pywebview isn't installed)."""
