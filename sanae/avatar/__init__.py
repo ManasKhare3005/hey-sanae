@@ -18,6 +18,10 @@ past the left or right screen edge she tucks in there and peeks out (peek.py).
 
 A strip above her head (`BUBBLE_H`) holds the speech bubble (config `avatar.bubbles`).
 
+Her own screen (config `avatar.screen`, screens.py): when a small second display is connected
+she fills it instead (opaque, with a background; no dragging, outline or edge peeking), and goes
+back to the corner when it's unplugged (the window restarts itself on the change).
+
 Sanae starts it (config `avatar.enabled`); it closes itself if Sanae stays gone. Manual run:
 .venv\\Scripts\\pythonw -m sanae.avatar [--fps 90] [--debug] [--model avatar/x.vrm]
 """
@@ -27,6 +31,7 @@ import argparse
 import json
 import logging
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -167,6 +172,7 @@ class AvatarApi:
         self._e_cores: list[int] = []     # set by main(); [] = don't pin
         self._busy = False                # Whisper is transcribing: keep off the cores it uses
         self._active = False              # she's doing something (talking, listening, bubble): peek out
+        self._stage = None                # screens.Monitor she fills, or None (corner window)
 
     def report(self, stats: dict):
         try:
@@ -186,6 +192,8 @@ class AvatarApi:
 
     def shape(self, cols: int, rows: int, runs: list):
         """Sanae's outline from the page: clip the window to it so clicks around her reach what's behind."""
+        if self._stage is not None:
+            return                              # her own screen: the whole window is hers
         try:
             import ctypes
             from ctypes import wintypes
@@ -277,7 +285,7 @@ class AvatarApi:
     def reset_position(self):
         """Tray "Reset avatar position": back above the clock, and forget the dragged-to spot."""
         POSITION.unlink(missing_ok=True)
-        if self._window is not None:
+        if self._window is not None and self._stage is None:
             self._window.move(*corner_position(SIZE))
 
     def hide(self):
@@ -432,6 +440,44 @@ def restore_position(size: tuple[int, int] | None = None):
         log.debug("avatar restore position: %s", exc)
 
 
+def fill_screen(rect: tuple[int, int, int, int]):
+    """Cover a whole display (physical pixels) with the window, without taking focus."""
+    try:
+        import ctypes
+
+        u = ctypes.windll.user32
+        hwnd = u.FindWindowW(None, TITLE)
+        if hwnd:
+            left, top, right, bottom = rect
+            u.SetWindowPos(hwnd, 0, left, top, right - left, bottom - top, 0x0004 | 0x0010)   # NOZORDER | NOACTIVATE
+    except Exception as exc:
+        log.debug("avatar fill screen: %s", exc)
+
+
+def screen_watch(api: AvatarApi, setting, stop: threading.Event, every: float = 3.0):
+    """Her screen plugged in, unplugged or moved: start again in the other mode (the window's
+    transparency and size are set up at start)."""
+    from .screens import stage_screen
+
+    def where(m):
+        return None if m is None else m.rect
+
+    now = where(api._stage)
+    while not stop.wait(every):
+        if where(stage_screen(setting)) == now:
+            continue
+        if stop.wait(2) or where(stage_screen(setting)) == now:     # settle: Windows rearranges in steps
+            continue
+        log.info("avatar: her screen changed, restarting the window")
+        from ..app import launch_detached
+
+        launch_detached("-m", "sanae.avatar", "--relaunch")
+        stop.set()
+        if api._window is not None:
+            api._window.destroy()
+        return
+
+
 class PositionKeeper:
     """Saves the window's spot once a drag has settled (two checks in a row at the same place)."""
 
@@ -484,12 +530,13 @@ def corner_position(size=SIZE, margin: int = 8) -> tuple[int, int]:
         return 100, 100
 
 
-def watchers(api: AvatarApi, hide_for_games: bool, games: list[str], stop: threading.Event, peeker=None):
+def watchers(api: AvatarApi, hide_for_games: bool, games: list[str], stop: threading.Event, peeker=None,
+             keep_position: bool = True):
     """Every couple of seconds: keep new WebView2 processes on the right cores; hide for fullscreen
     games; remember where she was dragged to (the peeker does that while she's tucked in at an edge)."""
     keeper = PositionKeeper()
     while not stop.wait(1.5):
-        if peeker is None or not peeker.docked:
+        if keep_position and (peeker is None or not peeker.docked):
             keeper.check(window_rect())
         api._pin()
         if hide_for_games:
@@ -539,13 +586,26 @@ def main(argv: list[str] | None = None):
     p.add_argument("--no-glow", action="store_true", help="live2d: without the glowing outline")
     p.add_argument("--mode", default="", help="live2d: hold one state (idle, speaking, thinking, asleep) for benchmarks")
     p.add_argument("--ws", default="", help="Sanae's event WebSocket (default: from config.yaml dashboard host/port)")
+    p.add_argument("--screen", default=str(a.get("screen", "auto")), help="her own display: auto, off, or an EDID code")
+    p.add_argument("--relaunch", action="store_true", help="wait for the closing copy to exit (screen change)")
     args = p.parse_args(argv)
 
+    try:                                            # physical pixels from the start, so screen rects never change units
+        import ctypes
+
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    except Exception:
+        pass
     import webview
 
     from ..winutil import single_instance
 
     instance = single_instance("SanaeAvatar")       # noqa: F841 (held while running)
+    for _ in range(60 if args.relaunch else 0):     # the old window is still closing
+        if instance is not None:
+            break
+        time.sleep(0.25)
+        instance = single_instance("SanaeAvatar")
     if instance is None:
         return
     if not PAGE.exists():
@@ -571,18 +631,39 @@ def main(argv: list[str] | None = None):
              + (f"&bubble={bubble_h}" if bubble_h else "")
              + (f"&close_asleep={a.get('close_asleep_after_s', 8)}" if a.get("close_when_asleep", True) else "")
              + ("" if a.get("seasonal", True) else "&season=0"))
-    x, y = corner_position(SIZE)
     api = AvatarApi(STATS, f"http://{d.get('host', '127.0.0.1')}:{d.get('port', 8765)}")
-    api._window = webview.create_window(
-        TITLE, url=str(PAGE) + query, js_api=api, width=SIZE[0], height=SIZE[1], x=x, y=y,
-        frameless=True, easy_drag=True, on_top=True, resizable=False, transparent=True, shadow=False,
-        focus=False, background_color="#000000",
-    )
-    api._window.events.shown += lambda: (see_through(api._window), restore_position(SIZE))
+    from .screens import stage_screen
+
+    api._stage = stage = None if live2d or args.snapshot else stage_screen(args.screen)
+    if stage is not None:                           # her own screen: fill it, opaque, with a background
+        log.info("avatar: on her own screen %s %s", stage.code, stage.rect)
+        scale = 1.5
+        try:
+            import ctypes
+
+            scale = (ctypes.windll.shcore.GetScaleFactorForDevice(0) or 150) / 100
+        except Exception:
+            pass
+        w, h = stage.size
+        stage_query = re.sub(r"&close_asleep=\d+", "", query) + "&stage=1"      # asleep, she stays (dozing) on her screen
+        api._window = webview.create_window(
+            TITLE, url=str(PAGE) + stage_query, js_api=api, width=int(w / scale), height=int(h / scale),
+            x=int(stage.rect[0] / scale), y=int(stage.rect[1] / scale), frameless=True, easy_drag=False,
+            on_top=False, resizable=False, transparent=False, shadow=False, focus=False, background_color="#060A13",
+        )
+        api._window.events.shown += lambda: fill_screen(stage.rect)
+    else:
+        x, y = corner_position(SIZE)
+        api._window = webview.create_window(
+            TITLE, url=str(PAGE) + query, js_api=api, width=SIZE[0], height=SIZE[1], x=x, y=y,
+            frameless=True, easy_drag=True, on_top=True, resizable=False, transparent=True, shadow=False,
+            focus=False, background_color="#000000",
+        )
+        api._window.events.shown += lambda: (see_through(api._window), restore_position(SIZE))
     api._e_cores = efficiency_cores() if a.get("efficiency_cores", True) else []
     stop = threading.Event()
     peeker = None
-    if a.get("edge_peek", True):
+    if a.get("edge_peek", True) and stage is None:
         from .peek import Peeker
 
         def tell_page(side: str):
@@ -594,7 +675,9 @@ def main(argv: list[str] | None = None):
         peeker = Peeker(TITLE, POSITION, lambda: api._active, tell_page)
         threading.Thread(target=peeker.run, args=(stop,), daemon=True).start()
     threading.Thread(target=watchers, args=(api, a.get("hide_for_fullscreen_games", True),
-                                            a.get("games", []) or [], stop, peeker), daemon=True).start()
+                                            a.get("games", []) or [], stop, peeker, stage is None), daemon=True).start()
+    if not live2d and not args.snapshot and str(args.screen).lower() not in ("off", "false", "no", "none", ""):
+        threading.Thread(target=screen_watch, args=(api, args.screen, stop), daemon=True).start()
     try:
         # Own file-server port: pywebview gives every non-private window 42001, so with the desktop
         # app open the avatar asked the app's server for avatar.html and got a 404
