@@ -35,8 +35,11 @@ import { Bubble } from "../live2d/bubble";
 import { Season } from "./season";
 import { Room, type RoomSpec } from "./room";
 import { Plates } from "./plates";
+import { makeLifelike } from "./lifelike";
 
 const params = new URLSearchParams(location.search);
+const LOOK = params.get("look") ?? "toon";           // "3d": lit like a real figure (lifelike.ts)
+let materialKinds: string[] = [];
 const FPS = Number(params.get("fps") ?? 90);
 const ASLEEP_FPS = Number(params.get("asleep_fps") ?? 30);
 const BUSY_FPS = Number(params.get("busy_fps") ?? 60);
@@ -161,6 +164,7 @@ let micLiveUntil = 0;
 let hidden = false;
 let captureLabel = "";
 (window as unknown as { sanaeAvatar: unknown }).sanaeAvatar = {
+  materials: () => materialKinds,
   camera: () => ({ pos: camera.position.toArray(), fov: camera.fov, aspect: camera.aspect, top: vrm ? (vrm.humanoid.getNormalizedBoneNode("head")?.getWorldPosition(new THREE.Vector3()).y ?? 0) + 0.28 : null }),
   setHidden: (h: boolean) => { hidden = h; },
   peek: (side: string) => behaviour?.setPeek(side),
@@ -216,6 +220,7 @@ loader.load(MODEL, (gltf) => {
   v.scene.traverse((o) => { o.frustumCulled = false; });
   if (TEX > 0) shrinkTextures(v.scene, TEX);
   sharpenTextures(v.scene);
+  if (LOOK === "3d") materialKinds = makeLifelike(v.scene, renderer, scene, sun);
   restPose(v);
   frameModel(v);
   scene.add(v.scene);

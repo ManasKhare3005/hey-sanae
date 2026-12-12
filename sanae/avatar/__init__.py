@@ -688,7 +688,7 @@ def main(argv: list[str] | None = None):
         except Exception:
             pass
         w, h = stage.size
-        stage_query = re.sub(r"&close_asleep=\d+", "", query) + f"&stage=1&side={side(stage)}"      # asleep, she stays (dozing) on her screen; side: she sits toward the laptop
+        stage_query = re.sub(r"&close_asleep=\d+", "", query) + f"&stage=1&side={side(stage)}&look={a.get('look', '3d')}"      # asleep, she stays (dozing) on her screen; side: she sits toward the laptop; look: 3d = lit like a real figure, toon = flat anime
         api._window = webview.create_window(
             TITLE, url=str(PAGE) + stage_query, js_api=api, width=int(w / scale), height=int(h / scale),
             x=int(stage.rect[0] / scale), y=int(stage.rect[1] / scale), frameless=True, easy_drag=False,
