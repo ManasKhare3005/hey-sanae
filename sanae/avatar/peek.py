@@ -151,9 +151,9 @@ class Peeker:
             return None
 
     def _hwnd(self):
-        import ctypes
+        from ..winutil import own_window
 
-        return ctypes.windll.user32.FindWindowW(None, self.title)
+        return own_window(self.title)
 
     def _rect(self) -> Rect | None:
         import ctypes

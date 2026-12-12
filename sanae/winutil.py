@@ -150,3 +150,28 @@ def single_instance(name: str = "SanaeVoice"):
         kernel32.CloseHandle(handle)
         return None
     return handle
+
+
+def own_window(title: str) -> int:
+    """This process's visible top-level window with this title (0 if none). FindWindowW(None, title)
+    can return a shell "TabProxyWindow" that copies the title (2026-12-12: the avatar resized the proxy,
+    not itself), so match on our own process id."""
+    if sys.platform != "win32":
+        return 0
+    import os
+    from ctypes import wintypes
+
+    u = ctypes.windll.user32
+    u.FindWindowExW.restype = wintypes.HWND
+    u.FindWindowExW.argtypes = [wintypes.HWND, wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR]
+    me, found, w = os.getpid(), 0, None
+    while True:
+        w = u.FindWindowExW(None, w, None, title)
+        if not w:
+            return found
+        pid = wintypes.DWORD()
+        u.GetWindowThreadProcessId(w, ctypes.byref(pid))
+        if pid.value == me:
+            if u.IsWindowVisible(w):
+                return w
+            found = found or w

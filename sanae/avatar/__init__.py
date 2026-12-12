@@ -38,6 +38,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from ..config import ROOT, load_config
+from ..winutil import own_window
 
 log = logging.getLogger(__name__)
 PAGE = ROOT / "dashboard" / "dist" / "avatar.html"            # 3D (VRM)
@@ -199,7 +200,7 @@ class AvatarApi:
             from ctypes import wintypes
 
             u, g = ctypes.windll.user32, ctypes.windll.gdi32
-            hwnd = u.FindWindowW(None, TITLE)
+            hwnd = own_window(TITLE)
             if not hwnd:
                 return
             rect = wintypes.RECT()
@@ -270,7 +271,7 @@ class AvatarApi:
             from ctypes import wintypes
 
             u = ctypes.windll.user32
-            hwnd = u.FindWindowW(None, TITLE)
+            hwnd = own_window(TITLE)
             pt, rect = wintypes.POINT(), wintypes.RECT()
             if not hwnd or not u.GetCursorPos(ctypes.byref(pt)) or not u.GetWindowRect(hwnd, ctypes.byref(rect)):
                 return None
@@ -339,7 +340,7 @@ class AvatarApi:
                 w.evaluate_js(f"window.sanaeAvatar && window.sanaeAvatar.setHidden({'true' if hidden else 'false'})")
                 import ctypes
 
-                hwnd = ctypes.windll.user32.FindWindowW(None, TITLE)
+                hwnd = own_window(TITLE)
                 if hwnd:
                     ctypes.windll.user32.ShowWindow(hwnd, 0 if hidden else 4)       # SW_HIDE / SW_SHOWNOACTIVATE
             except Exception as exc:
@@ -434,7 +435,7 @@ def restore_position(size: tuple[int, int] | None = None):
         from ctypes import wintypes
 
         u = ctypes.windll.user32
-        hwnd = u.FindWindowW(None, TITLE)
+        hwnd = own_window(TITLE)
         if not hwnd:
             return
         flags = 0x0004 | 0x0010                                     # SWP_NOZORDER | SWP_NOACTIVATE
@@ -460,7 +461,7 @@ def fill_screen(rect: tuple[int, int, int, int]):
         import ctypes
 
         u = ctypes.windll.user32
-        hwnd = u.FindWindowW(None, TITLE)
+        hwnd = own_window(TITLE)
         if hwnd:
             # borderless for sure: pywebview's frameless sometimes didn't take (a title bar and gaps
             # at the right and bottom, 2026-12-12), so drop the caption + frame styles ourselves
@@ -538,7 +539,7 @@ def window_rect() -> tuple[int, int, int, int] | None:
         from ctypes import wintypes
 
         u = ctypes.windll.user32
-        hwnd = u.FindWindowW(None, TITLE)
+        hwnd = own_window(TITLE)
         rect = wintypes.RECT()
         if hwnd and u.IsWindowVisible(hwnd) and u.GetWindowRect(hwnd, ctypes.byref(rect)):
             return rect.left, rect.top, rect.right, rect.bottom
