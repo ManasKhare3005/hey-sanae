@@ -305,6 +305,18 @@ export class Room {
     this.box(0.06, 0.1, 0.06, this.mat("#2b2d33"), 0.15, 0.79, z - 0.12, p);
   }
 
+  /** Free the GPU copies (the room is rebuilt when its furniture changes). */
+  dispose() {
+    this.group.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.geometry.dispose();
+      const m = mesh.material as THREE.MeshStandardMaterial;
+      m.map?.dispose();
+      m.dispose();
+    });
+  }
+
   // ----- every minute: sky, daylight, lamp, clock -----
   update(now: Date) {
     const elev = sunElevation(now, this.spec.latitude, this.spec.longitude);

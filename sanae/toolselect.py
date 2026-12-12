@@ -64,6 +64,7 @@ FAMILIES: dict[str, list[str]] = {
     "study": ["start_study", "stop_study", "study_status"],
     "games": ["play_game", "end_game"],
     "music": ["what_song"],
+    "room": ["add_to_room", "remove_from_room", "room_contents"],
     "code": ["list_projects", "project_status", "project_running", "push_project", "code_change", "code_change_status",
              "approve_code_change", "reject_code_change"],
     "code_run": ["run_project", "stop_project", "pull_project"],
@@ -124,6 +125,8 @@ KEYWORDS: dict[str, re.Pattern] = {
                         r"play (something|a game))\b", re.I),
     "music": re.compile(r"\b(what('?s| is) (this|that) song|what song|who sings|what am i listening|this track|"
                         r"song (is )?(this|playing))\b", re.I),
+    "room": re.compile(r"\b((your|ur|her) (room|wall|place)|in (your|ur) room|decorate|furniture|"
+                       r"(get|buy) (yourself|you) an? )\b", re.I),
     "vault": re.compile(r"\b(vault|passwords?|pins?|passcodes?|security (check|scan)|(am i|is my \w+) secure)\b", re.I),
     "breathing": re.compile(r"\b(breath\w*|calm (me )?down|relax|let'?s do (it|that)|okay,? sure|sure,? (let'?s|why not))\b", re.I),
     "code": re.compile(r"\b(repos?|repository|github|projects?|commits?|branch|pull requests?|prs?|issues?|ci|"

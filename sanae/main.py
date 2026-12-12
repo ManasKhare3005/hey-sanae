@@ -26,6 +26,7 @@ from .tools import health as health_tools
 from .tools import routine as routine_tools
 from .tools import companion as companion_tools
 from .tools import fun as fun_tools
+from .tools import room as room_tools
 from .tools import friend as friend_tools
 from .tools import us as us_tools
 from .tools import digest as digest_tools
@@ -367,6 +368,7 @@ def build(cfg, confirm, on_event, bus=None, approvals=None):
     mail_tools.register(registry)
     companion_tools.register(registry)
     fun_tools.register(registry)
+    room_tools.register(registry)
     friend_tools.register(registry)
     us_tools.register(registry)
     code_tools.register(registry)

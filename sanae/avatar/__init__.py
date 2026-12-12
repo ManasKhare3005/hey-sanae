@@ -255,6 +255,12 @@ class AvatarApi:
         loc = (load_config().get("briefing") or {}).get("location") or {}
         return {**load(), "latitude": loc.get("latitude", 33.4255), "longitude": loc.get("longitude", -111.94)}
 
+    def room_version(self):
+        """Changes when her room does (the page rebuilds it): the furniture file's modified time."""
+        from .room import version
+
+        return version()
+
     def cursor(self):
         """The mouse relative to the window, and the window's size (screen pixels), or None if hidden."""
         if self._hidden_by_user or self._hidden_by_game:
@@ -456,8 +462,14 @@ def fill_screen(rect: tuple[int, int, int, int]):
         u = ctypes.windll.user32
         hwnd = u.FindWindowW(None, TITLE)
         if hwnd:
+            # borderless for sure: pywebview's frameless sometimes didn't take (a title bar and gaps
+            # at the right and bottom, 2026-12-12), so drop the caption + frame styles ourselves
+            u.GetWindowLongW.restype = ctypes.c_long
+            style = u.GetWindowLongW(hwnd, -16)                                       # GWL_STYLE
+            u.SetWindowLongW(hwnd, -16, (style & ~0x00CF0000) | 0x80000000)           # -OVERLAPPEDWINDOW, +POPUP
             left, top, right, bottom = rect
-            u.SetWindowPos(hwnd, 0, left, top, right - left, bottom - top, 0x0004 | 0x0010)   # NOZORDER | NOACTIVATE
+            u.SetWindowPos(hwnd, 0, left, top, right - left, bottom - top,
+                           0x0004 | 0x0010 | 0x0020)                                  # NOZORDER | NOACTIVATE | FRAMECHANGED
     except Exception as exc:
         log.debug("avatar fill screen: %s", exc)
 

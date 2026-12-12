@@ -128,7 +128,7 @@ setInterval(updateSeason, 60_000);          // a new day / midnight changes the 
 
 type Api = {
   cursor?: () => Promise<[number, number, number, number] | null>;
-  room?: () => Promise<RoomSpec>;
+  room?: () => Promise<RoomSpec>; room_version?: () => Promise<number>;
   listen?: () => void; open_app?: () => void; reset_position?: () => void;
   busy?: (b: boolean) => void; hide?: () => void; show?: () => void; activity?: (b: boolean) => void;
   report?: (x: unknown) => void; shape?: (cols: number, rows: number, runs: number[][]) => void; snapshot?: (x: string, mode?: string) => void; toggle?: () => void; close?: () => void };
@@ -342,17 +342,33 @@ requestAnimationFrame(frame);
 // ----- her own screen: her room (furniture from data/room.json), its sky and light kept to the clock -----
 if (STAGE) {
   let tries = 0;
+  let room: Room | null = null;
+  let version = -1;
+  const build = async (a: Api) => {
+    const next = new Room(await a.room!(), TOWARD || 1);
+    if (FAKE_DATE) next.update(FAKE_DATE);
+    if (room) { scene.remove(room.group); room.dispose(); }
+    room = next;
+    scene.add(room.group);
+  };
   const loadRoom = async () => {
     const a = api();
     if (!a?.room) { if (++tries < 100) setTimeout(loadRoom, 200); return; }   // pywebview's api comes a moment later
     try {
-      const room = new Room(await a.room(), TOWARD || 1);
-      scene.add(room.group);
-      setInterval(() => room.update(FAKE_DATE ?? new Date()), 60_000);
-      if (FAKE_DATE) room.update(FAKE_DATE);
+      version = (await a.room_version?.()) ?? 0;
+      await build(a);
     } catch (e) {
       console.warn("room", e);
     }
+    setInterval(() => room?.update(FAKE_DATE ?? new Date()), 60_000);
+    setInterval(async () => {                    // she was asked to add or take out something: rebuild
+      try {
+        const v = (await a.room_version?.()) ?? version;
+        if (v !== version) { version = v; await build(a); }
+      } catch (e) {
+        console.warn("room", e);
+      }
+    }, 5_000);
   };
   loadRoom();
 }
