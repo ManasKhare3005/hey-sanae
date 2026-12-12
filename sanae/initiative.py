@@ -60,6 +60,7 @@ class Moment:
     key: str = ""              # remembered once used (so an event is mentioned once)
     part: str = ""             # from a Part (part.py): its used() is called when said
     line: str = ""             # already written (e.g. her haiku): said as is, not generated
+    day: str = ""              # callbacks: when it happened ("yesterday"); a "today" in her line is corrected
 
 
 class Activity:
@@ -85,6 +86,24 @@ class Activity:
     @property
     def away(self) -> bool:
         return self.away_since is not None
+
+
+TODAY = re.compile(r"\b(?:earlier )?today\b", re.I)
+GUESSED_TIME = dt.time(18, 0)      # friend.py's follow-ups get 18:00 when no time was said
+
+
+def day_word(when: dt.datetime, now: dt.datetime) -> str:
+    """When something happened, as a friend says it: "today", "yesterday", "on Thursday", "on Dec 3".
+    Days start at 4 AM (a 1 AM chat about the evening before still says "today")."""
+    shift = dt.timedelta(hours=4)
+    days = ((now - shift).date() - (when - shift).date()).days
+    if days <= 0:
+        return "today"
+    if days == 1:
+        return "yesterday"
+    if days < 7:
+        return f"on {when:%A}"
+    return f"on {when:%b} {when.day}"
 
 
 class Initiative:
@@ -253,11 +272,23 @@ class Initiative:
         if self.friend is None:
             return []
         try:
-            return [Moment("callback", f"Earlier {{user}} mentioned this: {t.about}. If you remember right, it should be "
-                                       "over by now. Ask casually and leave room to be wrong, e.g. \"you had <it> today, "
-                                       "right? how'd it go?\" (one short question; no teasing, no guessing how it went).",
-                           key=f"thread:{t.id}")
-                    for t in self.friend.due_threads(now)[:1]]
+            out = []
+            for t in self.friend.due_threads(now)[:1]:
+                at = dt.datetime.fromisoformat(t.ask_after)
+                if at.time() == GUESSED_TIME:          # no time was said, so the day may be a guess too
+                    out.append(Moment(
+                        "callback", f"Earlier {{user}} mentioned this: {t.about}. It should be over by now, but you "
+                                    "don't know which day it was, so don't name a day. Ask casually and leave room to be "
+                                    "wrong, e.g. \"how did <it> go?\" (one short question; no teasing, no guessing how "
+                                    "it went).", key=f"thread:{t.id}", day="-"))
+                    continue
+                when = day_word(at, now)
+                out.append(Moment(
+                    "callback", f"Earlier {{user}} mentioned this: {t.about}. It was {when} (it's {now:%A} now), so it "
+                                "should be over. Ask casually and leave room to be wrong, e.g. \"you had <it> "
+                                f"{when}, right? how'd it go?\" Say \"{when}\", not another day (one short question; "
+                                "no teasing, no guessing how it went).", key=f"thread:{t.id}", day=when))
+            return out
         except Exception as exc:
             log.debug("threads check failed: %s", exc)
             return []
@@ -583,6 +614,10 @@ def model_line(agent, llm, model: str, user: str, temperature: float = 0.8,
             log.info("opener started like a recent one; trying again: %s", text)
         if not text or SKIP.match(text) or starts_like(text, before, user):
             return None
+        if moment.day == "-":                          # day unknown: no "today" either
+            text = " ".join(TODAY.sub("", text).split()).replace(" ,", ",").replace(" ?", "?")
+        elif moment.day and moment.day != "today":     # the small model says "today" whatever the note says
+            text = TODAY.sub(moment.day, text)
         if check is not None:
             chat = [f"{'Them' if m['role'] == 'user' else 'Her'}: {m['content']}" for m in history
                     if isinstance(m.get("content"), str) and m.get("role") in ("user", "assistant")]
