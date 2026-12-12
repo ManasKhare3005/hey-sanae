@@ -305,8 +305,7 @@ routines:
         - {tool: media_control, args: {action: stop}, quiet: true}
         - {tool: list_events, args: {day: tomorrow}}
         - {tool: quiet_for, args: {minutes: 480}, quiet: true}
-        - {tool: lock_screen, quiet: true}
-        - say: "Sleep well."
+        - say: "Sleep well."             # no lock / sleep: the laptop stays as it is (Manas, 2026-12-12)
     - name: study time
       say: ["study time", "time to study", "study mode"]
       steps:
