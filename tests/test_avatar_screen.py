@@ -40,3 +40,24 @@ def test_the_tray_wakes_her_after_sleep():
     tray._sleep_or_wake()
     tray._sleep_or_wake()
     assert state["calls"] == ["sleep", "wake"]
+
+
+def test_her_screen_moving_moves_the_window_and_unplugging_restarts_it(monkeypatch):
+    import threading
+
+    import sanae.app as app
+    import sanae.avatar as av
+    import sanae.avatar.screens as screens
+
+    moved, launched = [], []
+    monkeypatch.setattr(av, "fill_screen", moved.append)
+    monkeypatch.setattr(app, "launch_detached", lambda *a: launched.append(a))
+    monkeypatch.setattr(av.threading, "Timer", lambda *a, **k: type("T", (), {"start": lambda self: None})())
+    left = Monitor(MINI.device, (-1280, 800, 0, 1600), False, "GRA544B", 24)
+    where = iter([left, left, None, None])                  # moved (twice: settled), then unplugged
+    monkeypatch.setattr(screens, "stage_screen", lambda s: next(where))
+    api = av.AvatarApi(None)
+    api._stage = MINI
+    av.screen_watch(api, "auto", threading.Event(), every=0)
+    assert moved == [left.rect] and api._stage == left
+    assert launched == [("-m", "sanae.avatar", "--relaunch")]

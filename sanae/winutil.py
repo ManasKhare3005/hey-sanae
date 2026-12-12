@@ -144,5 +144,9 @@ def single_instance(name: str = "SanaeVoice"):
     kernel32.CreateMutexW.restype = ctypes.c_void_p
     handle = kernel32.CreateMutexW(None, False, "Local\\" + name)
     if ctypes.GetLastError() == 183:          # ERROR_ALREADY_EXISTS
+        # the call still opened a handle to the other copy's mutex: close it, or a caller that
+        # waits and retries keeps the mutex alive itself after the other copy exits
+        kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+        kernel32.CloseHandle(handle)
         return None
     return handle
