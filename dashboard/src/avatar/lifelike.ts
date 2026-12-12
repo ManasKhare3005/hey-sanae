@@ -71,9 +71,8 @@ function convert(m: Toon): THREE.Material {
   return p;
 }
 
-/** Her face keeps its toon shading (?face=3d to try it lit too): anime faces are drawn for it, and lit
- * like a real one it went flat and yellow, and lost the blush. Its outline goes, like the rest. */
-const FACE_3D = new URLSearchParams(location.search).get("face") === "3d";
+/** Her face is lit like the rest (Manas chose "3D all over"); ?face=toon keeps it as drawn instead. */
+const FACE_3D = new URLSearchParams(location.search).get("face") !== "toon";
 function keep(m: THREE.Material): boolean {
   if (FACE_3D || (m as Toon).isOutline) return false;
   const face = /FACE|EYE/i.test(m.name) && (m as Toon).isMToonMaterial === true;
