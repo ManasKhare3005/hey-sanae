@@ -3,8 +3,8 @@
     "C:\\Program Files\\Blender Foundation\\Blender 5.3\\blender.exe" -b --factory-startup ^
         --python scripts\\room\\build_room.py -- [--times day,golden,evening,night] [--samples 128] [--blend]
 
-Writes dashboard/public/room/<time>.png (1280x800, RGBA: the window is see-through, so the live sky the
-page draws shows through it). CPU only (the GPU is left to her models). The camera matches the page's
+Writes dashboard/public/room/<time>.png (1280x800, RGBA): the window opening is see-through, so the page's
+live sky shows behind it. A real sky (Poly Haven HDRIs, see fetch_assets.py) lights the room. CPU by default; --gpu uses the RTX card. The camera matches the page's
 stage camera (dashboard/src/avatar/main.ts, frameModel: side "left"; the page mirrors the picture for
 "right"). Blender is Z-up: three.js (x, y, z) = Blender (x, -y, z) swapped -> Blender (x, -z_three, y_three).
 """
@@ -21,6 +21,7 @@ from mathutils import Vector
 
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "models" / "room"
+SKIES = ASSETS / "hdri"
 OUT = ROOT / "dashboard" / "public" / "room"
 
 # the page's stage camera, in three.js coordinates (x right, y up, z toward the viewer)
@@ -49,7 +50,8 @@ def image_node(nodes, path: Path, colour: bool):
     return n
 
 
-def textured(name: str, folder: str, tile: float, tint=(1, 1, 1, 1), rough_mul: float = 1.0) -> bpy.types.Material:
+def textured(name: str, folder: str, tile: float, tint=(1, 1, 1, 1), rough_mul: float = 1.0,
+             flat: float = 0.0) -> bpy.types.Material:
     """A PBR material from a Poly Haven texture, laid out by world position (metres / tile)."""
     m = bpy.data.materials.new(name)
     m.use_nodes = True
@@ -68,7 +70,12 @@ def textured(name: str, folder: str, tile: float, tint=(1, 1, 1, 1), rough_mul: 
     mix.inputs["Factor"].default_value = 1.0
     mix.inputs[7].default_value = tint
     links.new(diff.outputs["Color"], mix.inputs[6])
-    links.new(mix.outputs[2], bsdf.inputs["Base Color"])
+    even = nodes.new("ShaderNodeMix")                 # less blotchy: part of the colour is flat
+    even.data_type = "RGBA"
+    even.inputs["Factor"].default_value = flat
+    even.inputs[7].default_value = tint
+    links.new(mix.outputs[2], even.inputs[6])
+    links.new(even.outputs[2], bsdf.inputs["Base Color"])
     rough_files = list(tex.glob("rough.*"))
     if rough_files:
         rough = image_node(nodes, rough_files[0], False)
@@ -104,7 +111,7 @@ def plain(name: str, colour, rough: float = 0.5, emit=None, strength: float = 0.
 
 
 # ----- geometry (vertices in world space, objects at the origin, so "Object" coordinates = metres) -----
-def box(name: str, lo: Vector, hi: Vector, mat) -> bpy.types.Object:
+def box(name: str, lo: Vector, hi: Vector, mat, bevel: float = 0.0) -> bpy.types.Object:
     mesh = bpy.data.meshes.new(name)
     bm = bmesh.new()
     bmesh.ops.create_cube(bm, size=1.0)
@@ -114,24 +121,50 @@ def box(name: str, lo: Vector, hi: Vector, mat) -> bpy.types.Object:
     bm.free()
     ob = bpy.data.objects.new(name, mesh)
     ob.data.materials.append(mat)
+    if bevel:                                         # real edges catch a little light; sharp ones look CG
+        mod = ob.modifiers.new("bevel", "BEVEL")
+        mod.width = bevel
+        mod.segments = 3
+        mod.harden_normals = True
     bpy.context.collection.objects.link(ob)
     return ob
 
 
-def curtain(name: str, x0: float, x1: float, z0: float, z1: float, y: float, mat, folds: int = 7):
-    """A hanging curtain: a wavy sheet (gathered folds)."""
+def curtain(name: str, x0: float, x1: float, z0: float, z1: float, y: float, mat, seed: int):
+    """A hanging curtain: pleated tight under the rod, folds that widen and sway toward the hem."""
+    import random
+
+    rnd = random.Random(seed)
+    # fold centres with uneven spacing, each with its own depth
+    folds, x = [], 0.0
+    while x < 1.0:
+        w = rnd.uniform(0.07, 0.12)
+        folds.append((x, w, rnd.uniform(0.7, 1.25)))
+        x += w
+
+    def depth(u: float, drop: float) -> float:
+        d = 0.0
+        for c, w, a in folds:
+            k = (u - c) / w
+            d += a * math.cos(k * math.pi) * math.exp(-(k * k) * 1.2)
+        return d * (0.018 + 0.03 * drop)               # shallow pleats at the top, deeper lower down
+
     mesh = bpy.data.meshes.new(name)
     bm = bmesh.new()
-    nx, nz = folds * 24, 16
+    nx, nz = 220, 40
     rows = []
     for j in range(nz + 1):
-        z = z0 + (z1 - z0) * j / nz
+        v = j / nz                                        # 0 = hem, 1 = top
+        drop = 1 - v
+        z = z0 + (z1 - z0) * v
+        sway = 0.012 * math.sin(drop * 2.4 + seed) * drop
         row = []
         for i in range(nx + 1):
-            t = i / nx
-            x = x0 + (x1 - x0) * t
-            dy = (0.022 * math.sin(t * folds * 2 * math.pi) + 0.008 * math.sin(t * folds * 5.3 * math.pi + j * 0.4)) * (0.75 + 0.25 * (j / nz))
-            row.append(bm.verts.new((x, y + dy, z)))
+            u = i / nx
+            flare = 1 + 0.06 * drop * (u - 0.5) * 2          # the hem spreads a little
+            xx = x0 + (x1 - x0) * (0.5 + (u - 0.5) * flare)
+            hem = -0.006 * math.sin(u * 37 + seed) * (drop ** 4)   # uneven hem line
+            row.append(bm.verts.new((xx + sway, y + depth(u, drop), z + hem)))
         rows.append(row)
     for j in range(nz):
         for i in range(nx):
@@ -141,14 +174,25 @@ def curtain(name: str, x0: float, x1: float, z0: float, z1: float, y: float, mat
     ob = bpy.data.objects.new(name, mesh)
     ob.data.materials.append(mat)
     mod = ob.modifiers.new("thick", "SOLIDIFY")
-    mod.thickness = 0.006
-    sub = ob.modifiers.new("smooth", "SUBSURF")
-    sub.levels = 1
-    sub.render_levels = 2
+    mod.thickness = 0.004
     bpy.context.collection.objects.link(ob)
     for p in mesh.polygons:
         p.use_smooth = True
     return ob
+
+
+def rod(x0: float, x1: float, y: float, z: float, mat):
+    """A round curtain rod on two brackets, with ball ends."""
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.011, depth=x1 - x0, location=((x0 + x1) / 2, y, z),
+                                        rotation=(0, math.pi / 2, 0), vertices=24)
+    bpy.context.object.data.materials.append(mat)
+    for x in (x0, x1):
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.02, location=(x, y, z), segments=16, ring_count=10)
+        bpy.ops.object.shade_smooth()
+        bpy.context.object.data.materials.append(mat)
+        bpy.ops.mesh.primitive_cylinder_add(radius=0.006, depth=WALL_Y - y, location=(x + (0.06 if x < x1 else -0.06), (y + WALL_Y) / 2, z),
+                                            rotation=(math.pi / 2, 0, 0), vertices=12)
+        bpy.context.object.data.materials.append(mat)
 
 
 def import_model(name: str, width: float | None = None, height: float | None = None,
@@ -191,16 +235,50 @@ def top_surfaces(objs, x: float, y: float) -> list[float]:
     return found
 
 
+def sky_world() -> dict:
+    """The world: a real HDR sky lights the room; camera rays (the view out of the window) see the sharp
+    photo of the same place instead."""
+    world = bpy.data.worlds.new("world")
+    bpy.context.scene.world = world
+    world.use_nodes = True
+    nodes, links = world.node_tree.nodes, world.node_tree.links
+    nodes.clear()
+    coord = nodes.new("ShaderNodeTexCoord")
+    mapping = nodes.new("ShaderNodeMapping")
+    links.new(coord.outputs["Generated"], mapping.inputs["Vector"])
+    hdr = nodes.new("ShaderNodeTexEnvironment")
+    view = nodes.new("ShaderNodeTexEnvironment")
+    for n in (hdr, view):
+        links.new(mapping.outputs["Vector"], n.inputs["Vector"])
+    light_bg = nodes.new("ShaderNodeBackground")
+    view_bg = nodes.new("ShaderNodeBackground")
+    links.new(hdr.outputs["Color"], light_bg.inputs["Color"])
+    links.new(view.outputs["Color"], view_bg.inputs["Color"])
+    path = nodes.new("ShaderNodeLightPath")
+    mix = nodes.new("ShaderNodeMixShader")
+    links.new(path.outputs["Is Camera Ray"], mix.inputs["Fac"])
+    links.new(light_bg.outputs["Background"], mix.inputs[1])
+    links.new(view_bg.outputs["Background"], mix.inputs[2])
+    out = nodes.new("ShaderNodeOutputWorld")
+    links.new(mix.outputs["Shader"], out.inputs["Surface"])
+    return {"mapping": mapping, "hdr": hdr, "view": view, "light_bg": light_bg, "view_bg": view_bg}
+
+
 # ----- the room -----
 def build():
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    plaster = textured("plaster", "painted_plaster_wall", 1.6, tint=(0.93, 0.86, 0.76, 1))
+    plaster = textured("plaster", "painted_plaster_wall", 1.6, tint=(0.9, 0.84, 0.75, 1), flat=0.55)
     floor_mat = textured("floor", "wood_floor", 1.4, rough_mul=0.9)
-    linen = plain("curtain fabric", (0.86, 0.8, 0.7, 1), 0.85)
-    linen.node_tree.nodes["Principled BSDF"].inputs["Sheen Weight"].default_value = 0.4
-    paint = plain("window paint", (0.92, 0.91, 0.88, 1), 0.35)
+    linen = textured("curtain fabric", "rough_linen", 0.35, tint=(0.93, 0.88, 0.8, 1), flat=0.5)
+    cloth = linen.node_tree.nodes["Principled BSDF"]
+    cloth.inputs["Sheen Weight"].default_value = 0.5
+    cloth.inputs["Subsurface Weight"].default_value = 0.25     # light glows through thin cloth
+    cloth.inputs["Subsurface Radius"].default_value = (0.02, 0.015, 0.01)
+    paint = plain("window paint", (0.9, 0.89, 0.86, 1), 0.4)
+    brass = plain("rod", (0.55, 0.42, 0.25, 1), 0.3)
+    brass.node_tree.nodes["Principled BSDF"].inputs["Metallic"].default_value = 1.0
     # back wall with the window hole, side walls, ceiling, floor, the wall behind the camera
-    t = 0.12
+    t = 0.14
     xl, xr = -2.4, 3.0
     wx0, wx1 = WIN_X - WIN_W / 2, WIN_X + WIN_W / 2
     box("wall_l", Vector((xl, WALL_Y, 0)), Vector((wx0, WALL_Y + t, CEILING)), plaster)
@@ -212,26 +290,73 @@ def build():
     box("front", Vector((xl, -4 - t, 0)), Vector((xr, -4, CEILING)), plaster)
     box("ceiling", Vector((xl, -4, CEILING)), Vector((xr, WALL_Y + t, CEILING + t)), plain("ceiling", (0.9, 0.88, 0.84, 1), 0.9))
     box("floor", Vector((xl, -4, -t)), Vector((xr, WALL_Y, 0)), floor_mat)
-    box("skirting", Vector((xl, WALL_Y - 0.015, 0)), Vector((xr, WALL_Y, 0.09)), paint)
-    # window: frame, cross bars, sill (no glass: the page's sky shows through)
-    f = 0.05
-    box("frame_b", Vector((wx0 - f, WALL_Y - 0.03, WIN_BOTTOM - f)), Vector((wx1 + f, WALL_Y + t, WIN_BOTTOM)), paint)
-    box("frame_t", Vector((wx0 - f, WALL_Y - 0.03, WIN_TOP)), Vector((wx1 + f, WALL_Y + t, WIN_TOP + f)), paint)
-    box("frame_l", Vector((wx0 - f, WALL_Y - 0.03, WIN_BOTTOM)), Vector((wx0, WALL_Y + t, WIN_TOP)), paint)
-    box("frame_r", Vector((wx1, WALL_Y - 0.03, WIN_BOTTOM)), Vector((wx1 + f, WALL_Y + t, WIN_TOP)), paint)
-    box("bar_v", Vector((WIN_X - 0.015, WALL_Y + 0.04, WIN_BOTTOM)), Vector((WIN_X + 0.015, WALL_Y + 0.07, WIN_TOP)), paint)
-    mid = WIN_BOTTOM + (WIN_TOP - WIN_BOTTOM) * 0.6
-    box("bar_h", Vector((wx0, WALL_Y + 0.035, mid - 0.015)), Vector((wx1, WALL_Y + 0.075, mid + 0.015)), paint)
-    box("sill", Vector((wx0 - 0.04, WALL_Y - 0.12, WIN_BOTTOM - f - 0.035)), Vector((wx1 + 0.04, WALL_Y, WIN_BOTTOM - f)), paint)
-    # curtains and their rail
-    rail = WIN_TOP + 0.16
-    box("rail", Vector((wx0 - 0.42, WALL_Y - 0.1, rail)), Vector((wx1 + 0.42, WALL_Y - 0.08, rail + 0.02)), plain("rail", (0.25, 0.2, 0.17, 1), 0.4))
-    curtain("curtain_l", wx0 - 0.4, wx0 + 0.05, 0.75, rail, WALL_Y - 0.1, linen)
-    curtain("curtain_r", wx1 - 0.05, wx1 + 0.4, 0.75, rail, WALL_Y - 0.1, linen)
+    box("skirting", Vector((xl, WALL_Y - 0.015, 0)), Vector((xr, WALL_Y, 0.1)), paint, bevel=0.004)
+    # window: casing (trim) on the wall around the opening, a frame set into it, two casement sashes with
+    # glass and a handle, a stool (inner sill) with an apron under it. The opening is see-through (alpha):
+    # the page's live sky shows behind it.
+    glass = bpy.data.materials.new("glass")
+    glass.use_nodes = True
+    gn, gl = glass.node_tree.nodes, glass.node_tree.links
+    gn.clear()
+    clear = gn.new("ShaderNodeBsdfTransparent")
+    shine = gn.new("ShaderNodeBsdfGlossy")
+    shine.inputs["Roughness"].default_value = 0.03
+    fres = gn.new("ShaderNodeFresnel")
+    fres.inputs["IOR"].default_value = 1.5
+    gmix = gn.new("ShaderNodeMixShader")
+    gout = gn.new("ShaderNodeOutputMaterial")
+    gl.new(fres.outputs["Fac"], gmix.inputs["Fac"])
+    gl.new(clear.outputs["BSDF"], gmix.inputs[1])
+    gl.new(shine.outputs["BSDF"], gmix.inputs[2])
+    gl.new(gmix.outputs["Shader"], gout.inputs["Surface"])
+    steel = plain("handle", (0.75, 0.74, 0.72, 1), 0.25)
+    steel.node_tree.nodes["Principled BSDF"].inputs["Metallic"].default_value = 1.0
+    room_face = WALL_Y
+    cw, cd = 0.075, 0.02                                # casing width and how far it stands off the wall
+    # casing: sides, a head with a small cap, no bottom piece (the stool and apron are there)
+    box("casing_l", Vector((wx0 - cw, room_face - cd, WIN_BOTTOM - 0.03)), Vector((wx0, room_face, WIN_TOP + cw)), paint, 0.004)
+    box("casing_r", Vector((wx1, room_face - cd, WIN_BOTTOM - 0.03)), Vector((wx1 + cw, room_face, WIN_TOP + cw)), paint, 0.004)
+    box("head", Vector((wx0 - cw - 0.012, room_face - cd - 0.004, WIN_TOP)), Vector((wx1 + cw + 0.012, room_face, WIN_TOP + cw + 0.01)), paint, 0.004)
+    box("head_cap", Vector((wx0 - cw - 0.025, room_face - cd - 0.018, WIN_TOP + cw + 0.01)),
+        Vector((wx1 + cw + 0.025, room_face, WIN_TOP + cw + 0.032)), paint, 0.005)
+    # stool and apron
+    box("stool", Vector((wx0 - cw - 0.03, room_face - 0.06, WIN_BOTTOM - 0.028)), Vector((wx1 + cw + 0.03, WALL_Y + 0.05, WIN_BOTTOM)), paint, 0.006)
+    box("apron", Vector((wx0 - cw, room_face - 0.016, WIN_BOTTOM - 0.028 - 0.085)), Vector((wx1 + cw, room_face, WIN_BOTTOM - 0.028)), paint, 0.004)
+    # the fixed frame, set into the opening
+    f0, f1 = WALL_Y + 0.05, WALL_Y + 0.1               # its depth in the wall
+    ff = 0.035
+    box("frame_t", Vector((wx0 + ff, f0, WIN_TOP - ff)), Vector((wx1 - ff, f1, WIN_TOP)), paint, 0.003)   # rails fit between the stiles
+    box("frame_b", Vector((wx0 + ff, f0, WIN_BOTTOM)), Vector((wx1 - ff, f1, WIN_BOTTOM + ff)), paint, 0.003)
+    box("frame_l", Vector((wx0, f0, WIN_BOTTOM)), Vector((wx0 + ff - 0.0005, f1, WIN_TOP)), paint, 0.003)
+    box("frame_r", Vector((wx1 - ff + 0.0005, f0, WIN_BOTTOM)), Vector((wx1, f1, WIN_TOP)), paint, 0.003)
+    # two sashes, each a frame around one pane, standing a little toward the room
+    s0, s1 = WALL_Y + 0.035, WALL_Y + 0.08
+    sw = 0.05
+    xs = [wx0 + ff, WIN_X, wx1 - ff]
+    zb, zt = WIN_BOTTOM + ff, WIN_TOP - ff
+    for i in range(2):
+        a, c = xs[i], xs[i + 1]
+        box(f"sash{i}_t", Vector((a + sw, s0, zt - sw)), Vector((c - sw, s1, zt)), paint, 0.004)
+        box(f"sash{i}_b", Vector((a + sw, s0, zb)), Vector((c - sw, s1, zb + sw * 1.25)), paint, 0.004)
+        box(f"sash{i}_l", Vector((a, s0, zb)), Vector((a + sw - 0.0005, s1, zt)), paint, 0.004)
+        box(f"sash{i}_r", Vector((c - sw + 0.0005, s0, zb)), Vector((c, s1, zt)), paint, 0.004)
+        box(f"glass{i}", Vector((a + sw, (s0 + s1) / 2 - 0.002, zb + sw * 1.25)), Vector((c - sw, (s0 + s1) / 2 + 0.002, zt - sw)), glass)
+    # a lever handle on the right sash
+    hz = (zb + zt) / 2
+    box("handle_base", Vector((WIN_X + 0.012, s0 - 0.012, hz - 0.035)), Vector((WIN_X + 0.032, s0, hz + 0.035)), steel, 0.003)
+    box("handle_lever", Vector((WIN_X + 0.016, s0 - 0.03, hz - 0.11)), Vector((WIN_X + 0.028, s0 - 0.016, hz + 0.01)), steel, 0.004)
+    sill_top = WIN_BOTTOM
+    # curtains: beside the window (outside the casing), in front of the stool, ending under the apron
+    rail = WIN_TOP + cw + 0.085
+    cy = WALL_Y - 0.17
+    rod(wx0 - cw - 0.55, wx1 + cw + 0.55, cy, rail, brass)
+    hem = sill_top - 0.17
+    curtain("curtain_l", wx0 - cw - 0.5, wx0 - cw - 0.01, hem, rail - 0.015, cy + 0.01, linen, seed=3)
+    curtain("curtain_r", wx1 + cw + 0.01, wx1 + cw + 0.5, hem, rail - 0.015, cy + 0.01, linen, seed=8)
     # furniture (positions in three.js x; Blender y = distance from the wall)
-    import_model("Sofa_01", width=1.72, at=b(0.45, 0, -WALL_Y + 0.42))
-    import_model("throw_pillows_01", width=0.9, at=b(0.05, 0.42, -WALL_Y + 0.4))
-    import_model("potted_plant_02", height=1.0, at=b(1.82, 0, -WALL_Y + 0.4), turn=20)
+    import_model("Sofa_01", width=1.72, at=b(0.45, 0, -WALL_Y + 0.6))
+    import_model("throw_pillows_01", width=0.9, at=b(0.05, 0.42, -WALL_Y + 0.58))
+    import_model("potted_plant_02", height=1.0, at=b(1.85, 0, -WALL_Y + 0.42), turn=20)
     shelf = import_model("Shelf_01", height=2.0, at=b(-1.0, 0, -WALL_Y + 0.17))
     levels = [z for z in top_surfaces(shelf, -0.75, WALL_Y - 0.15) if 0.4 < z < 1.95]
     if levels:
@@ -241,48 +366,63 @@ def build():
         import_model("potted_plant_04", height=0.24, at=Vector((-0.95, WALL_Y - 0.15, levels[1])))
     if len(levels) > 2:
         import_model("book_encyclopedia_set_01", width=0.4, at=Vector((-0.75, WALL_Y - 0.15, levels[2])), turn=4)
-    # a floor lamp between the shelf and the sofa
-    metal = plain("lamp metal", (0.08, 0.07, 0.06, 1), 0.35)
-    lx, ly = -0.42, WALL_Y - 0.5
-    bpy.ops.mesh.primitive_cylinder_add(radius=0.012, depth=1.5, location=(lx, ly, 0.75))
+    # a floor lamp between the shelf and the sofa: the shade glows when it's on
+    metal = plain("lamp metal", (0.06, 0.055, 0.05, 1), 0.3)
+    metal.node_tree.nodes["Principled BSDF"].inputs["Metallic"].default_value = 0.8
+    lx, ly = -0.45, WALL_Y - 0.55
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.011, depth=1.42, location=(lx, ly, 0.73), vertices=20)
     bpy.context.object.data.materials.append(metal)
-    bpy.ops.mesh.primitive_cylinder_add(radius=0.15, depth=0.025, location=(lx, ly, 0.0125))
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.14, depth=0.022, location=(lx, ly, 0.011), vertices=40)
     bpy.context.object.data.materials.append(metal)
-    shade = plain("lamp shade", (0.95, 0.88, 0.75, 1), 0.8, transmission=0.0)
-    shade.node_tree.nodes["Principled BSDF"].inputs["Subsurface Weight"].default_value = 0.6
-    bpy.ops.mesh.primitive_cone_add(radius1=0.22, radius2=0.14, depth=0.28, end_fill_type="NOTHING", location=(lx, ly, 1.52))
+    shade = plain("lamp shade", (0.93, 0.87, 0.76, 1), 0.85, emit=(1, 0.75, 0.45, 1), strength=0)
+    shade.node_tree.nodes["Principled BSDF"].inputs["Subsurface Weight"].default_value = 0.5
+    bpy.ops.mesh.primitive_cone_add(radius1=0.21, radius2=0.15, depth=0.27, end_fill_type="NOTHING",
+                                    location=(lx, ly, 1.5), vertices=64)
+    bpy.ops.object.shade_smooth()
     bpy.context.object.data.materials.append(shade)
-    bpy.context.object.modifiers.new("thick", "SOLIDIFY").thickness = 0.004
-    bpy.ops.object.light_add(type="POINT", location=(lx, ly, 1.5))
+    bpy.context.object.modifiers.new("thick", "SOLIDIFY").thickness = 0.003
+    bpy.ops.object.light_add(type="POINT", location=(lx, ly, 1.47))
     lamp = bpy.context.object
     lamp.name = "lamp_light"
-    lamp.data.color = (1.0, 0.72, 0.42)
-    lamp.data.shadow_soft_size = 0.06
-    # string lights above the window
-    bulbs = []
-    n = 19
+    lamp.data.color = (1.0, 0.7, 0.42)
+    lamp.data.shadow_soft_size = 0.05
+    # fairy lights draped along the rod on a thin wire
+    pts = []
+    n = 24
     for i in range(n):
         u = i / (n - 1)
-        x = wx0 - 0.3 + (WIN_W + 0.6) * u
-        z = rail + 0.12 - 0.13 * math.sin(math.pi * u)
-        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.016, location=(x, WALL_Y - 0.13, z), segments=12, ring_count=8)
-        bulbs.append(bpy.context.object)
-    bulb_mat = plain("bulbs", (1, 0.85, 0.6, 1), 0.3, emit=(1, 0.78, 0.45, 1), strength=0)
-    for o in bulbs:
-        o.data.materials.append(bulb_mat)
-    # sun, ceiling fill, world
-    bpy.ops.object.light_add(type="SUN")
-    sun = bpy.context.object
-    sun.name = "sun"
-    sun.data.angle = math.radians(1.5)
-    bpy.ops.object.light_add(type="AREA", location=(0.4, -0.6, CEILING - 0.02))
+        x = wx0 - 0.45 + (WIN_W + 0.9) * u
+        sag = 0.07 * abs(math.sin(math.pi * u * 3))      # three little swags
+        pts.append(Vector((x, cy - 0.025, rail - 0.03 - sag)))
+    curve = bpy.data.curves.new("wire", "CURVE")
+    curve.dimensions = "3D"
+    curve.bevel_depth = 0.0012
+    spline = curve.splines.new("POLY")
+    spline.points.add(len(pts) - 1)
+    for sp, p in zip(spline.points, pts):
+        sp.co = (*p, 1)
+    wire = bpy.data.objects.new("wire", curve)
+    wire.data.materials.append(plain("wire", (0.05, 0.05, 0.04, 1), 0.5))
+    bpy.context.collection.objects.link(wire)
+    bulb_mat = plain("bulbs", (1, 0.9, 0.7, 1), 0.2, emit=(1, 0.72, 0.4, 1), strength=0)
+    for p in pts[1:-1:1]:
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.0085, location=p - Vector((0, 0, 0.012)), segments=10, ring_count=6)
+        bpy.context.object.data.materials.append(bulb_mat)
+    # light from the rest of the room (behind the camera): soft and dim; a portal in the window for clean sky light
+    bpy.ops.object.light_add(type="AREA", location=(0.4, -3.2, 1.7))
     fill = bpy.context.object
     fill.name = "fill"
-    fill.data.size = 2.2
-    world = bpy.data.worlds.new("world")
-    bpy.context.scene.world = world
-    world.use_nodes = True
-    # camera
+    fill.data.shape = "RECTANGLE"
+    fill.data.size, fill.data.size_y = 3.5, 1.6
+    fill.rotation_euler = (math.radians(90), 0, 0)               # facing the back wall
+    bpy.ops.object.light_add(type="AREA", location=(WIN_X, WALL_Y + t + 0.01, (WIN_BOTTOM + WIN_TOP) / 2))
+    portal = bpy.context.object
+    portal.data.shape = "RECTANGLE"
+    portal.data.size, portal.data.size_y = WIN_W, WIN_TOP - WIN_BOTTOM
+    portal.data.cycles.is_portal = True
+    portal.rotation_euler = (math.radians(90), 0, 0)              # the light comes in toward -y
+    world = sky_world()
+    # camera, with a real lens: she's in focus, the room a touch soft, the view outside softer
     pos, at = b(*CAM_POS), b(*CAM_AT)
     bpy.ops.object.camera_add(location=pos)
     cam = bpy.context.object
@@ -290,62 +430,81 @@ def build():
     cam.data.sensor_fit = "VERTICAL"
     cam.data.angle_y = math.radians(FOV_Y)
     cam.data.clip_start = 0.05
+    cam.data.dof.use_dof = True
+    cam.data.dof.focus_distance = (pos - b(CAM_POS[0], 1.3, 0.0)).length
+    cam.data.dof.aperture_fstop = 4.0
     bpy.context.scene.camera = cam
-    return {"sun": sun, "fill": fill, "lamp": lamp, "bulbs": bulb_mat, "world": world}
+    return {"fill": fill, "lamp": lamp, "bulbs": bulb_mat, "shade": shade, "world": world}
 
 
-# time of day: sun (elevation, heading, colour, strength), sky light, lamp + string lights, fill
+# time of day: the sky (which way the window looks: u of the panorama at the window's centre; sky light;
+# brightness of the view), lamp, fairy lights, shade glow, room fill, exposure
 TIMES = {
-    "day": dict(sun=(30, 25, (1.0, 0.96, 0.9), 4.0), sky=((0.55, 0.7, 0.95), 2.0), lamp=0, bulbs=0.4, fill=((1, 0.97, 0.92), 90)),
-    "golden": dict(sun=(9, 40, (1.0, 0.62, 0.32), 4.0), sky=((1.0, 0.55, 0.3), 1.6), lamp=0, bulbs=2.5, fill=((1, 0.66, 0.4), 45)),
-    "evening": dict(sun=None, sky=((0.35, 0.3, 0.55), 0.12), lamp=45, bulbs=9, fill=((1, 0.75, 0.5), 4)),
-    "night": dict(sun=None, sky=((0.08, 0.1, 0.22), 0.05), lamp=40, bulbs=9, fill=((1, 0.72, 0.45), 1.5)),
+    "day": dict(look=0.37, sky=1.0, view=1.0, lamp=0, bulbs=0.6, shade=0, fill=((1, 0.97, 0.92), 60), exposure=0.9),
+    "golden": dict(look=0.53, sky=1.6, view=1.0, lamp=0, bulbs=2.5, shade=0, fill=((1, 0.7, 0.45), 30), exposure=1.0),
+    "evening": dict(look=0.585, sky=2.5, view=0.85, lamp=40, bulbs=7, shade=1.2, fill=((1, 0.72, 0.48), 12), exposure=0.7),
+    "night": dict(look=0.36, sky=4.0, view=0.22, lamp=40, bulbs=8, shade=1.4, fill=((1, 0.7, 0.45), 6), exposure=0.5),
 }
 
 
-def light(parts, spec):
-    sun = parts["sun"]
-    if spec["sun"]:
-        elev, heading, colour, strength = spec["sun"]
-        sun.hide_render = False
-        sun.data.color = colour
-        sun.data.energy = strength
-        # shine in through the window (from behind the back wall, toward the camera), a little from the right
-        sun.rotation_euler = (math.radians(-(90 - elev)), 0, math.radians(heading))
-    else:
-        sun.hide_render = True
-    colour, strength = spec["sky"]
-    bg = parts["world"].node_tree.nodes["Background"]
-    bg.inputs["Color"].default_value = (*colour, 1)
-    bg.inputs["Strength"].default_value = strength
+def light(parts, name, spec):
+    w = parts["world"]
+    w["hdr"].image = bpy.data.images.load(str(SKIES / f"{name}.hdr"), check_existing=True)
+    w["view"].image = bpy.data.images.load(str(SKIES / f"{name}_view.jpg"), check_existing=True)
+    # Blender's panorama: turned by theta about z, the window (facing +y) sees u = (pi/2 - theta) / 2pi (mod 1),
+    # checked against renders (u 0.72 showed the rocks at 0.22)
+    theta = math.pi / 2 - 2 * math.pi * spec["look"]
+    w["mapping"].inputs["Rotation"].default_value = (0, 0, theta)
+    w["light_bg"].inputs["Strength"].default_value = spec["sky"]
+    # the photo is already tone-mapped: undo the exposure so it looks like itself
+    w["view_bg"].inputs["Strength"].default_value = spec["view"] / (2 ** spec["exposure"])
     parts["lamp"].data.energy = spec["lamp"]
     parts["lamp"].hide_render = spec["lamp"] == 0
     parts["bulbs"].node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = spec["bulbs"]
+    parts["shade"].node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = spec["shade"]
     fill_colour, fill_power = spec["fill"]
     parts["fill"].data.color = fill_colour
     parts["fill"].data.energy = fill_power
+    bpy.context.scene.view_settings.exposure = spec["exposure"]
 
 
-def render(times: list[str], samples: int, keep_blend: bool):
+def render(times: list[str], samples: int, keep_blend: bool, scale: int, gpu: bool = False):
     parts = build()
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
+    if gpu:                                            # OptiX on the RTX card (Manas: fine for one-off renders)
+        prefs = bpy.context.preferences.addons["cycles"].preferences
+        for kind in ("OPTIX", "CUDA"):
+            try:
+                prefs.compute_device_type = kind
+            except TypeError:
+                continue
+            prefs.get_devices()
+            devices = [d for d in prefs.devices if d.type == kind]
+            if devices:
+                for d in prefs.devices:
+                    d.use = d.type == kind
+                scene.cycles.device = "GPU"
+                print("rendering on", kind, [d.name for d in devices], flush=True)
+                break
     scene.cycles.samples = samples
     scene.cycles.use_denoising = True
-    scene.cycles.max_bounces = 8
+    scene.cycles.max_bounces = 10
+    scene.cycles.sample_clamp_indirect = 8
     scene.render.resolution_x, scene.render.resolution_y = SIZE
-    scene.render.resolution_percentage = 100
-    scene.render.film_transparent = True              # the window is see-through
+    scene.render.resolution_percentage = scale
+    scene.render.film_transparent = True              # the window is see-through: the page's live sky is behind it
+    scene.cycles.film_transparent_glass = True
     scene.render.image_settings.file_format = "PNG"
     scene.render.image_settings.color_mode = "RGBA"
     scene.view_settings.view_transform = "AgX"
-    scene.view_settings.exposure = 0.6
+    scene.view_settings.look = "AgX - Medium High Contrast"
     OUT.mkdir(parents=True, exist_ok=True)
     if keep_blend:
         bpy.ops.wm.save_as_mainfile(filepath=str(ASSETS / "room.blend"))
     for name in times:
-        light(parts, TIMES[name])
+        light(parts, name, TIMES[name])
         scene.render.filepath = str(OUT / f"{name}.png")
         bpy.ops.render.render(write_still=True)
         print("rendered", name, flush=True)
@@ -355,10 +514,12 @@ def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     p = argparse.ArgumentParser()
     p.add_argument("--times", default=",".join(TIMES))
-    p.add_argument("--samples", type=int, default=128)
+    p.add_argument("--samples", type=int, default=256)
+    p.add_argument("--scale", type=int, default=100, help="resolution percent (50 for quick previews)")
     p.add_argument("--blend", action="store_true", help="also save models/room/room.blend")
+    p.add_argument("--gpu", action="store_true", help="render on the NVIDIA card (OptiX/CUDA) if there is one")
     a = p.parse_args(argv)
-    render([t for t in a.times.split(",") if t in TIMES], a.samples, a.blend)
+    render([t for t in a.times.split(",") if t in TIMES], a.samples, a.blend, a.scale, a.gpu)
 
 
 main()

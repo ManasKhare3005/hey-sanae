@@ -10,7 +10,7 @@ import { paintSky, sunElevation } from "./room";
 export const TIMES = ["day", "golden", "evening", "night"] as const;
 type Time = (typeof TIMES)[number];
 // where the window is in the pictures (fractions of the screen, side "left"); a little margin around it
-const WINDOW = { left: 0.462, top: 0.168, right: 0.841, bottom: 0.683 };
+const WINDOW = { left: 0.48, top: 0.22, right: 0.812, bottom: 0.622 };
 
 /** How much of each picture shows for a sun height (degrees): they blend into each other. */
 export function weights(elev: number): Record<Time, number> {

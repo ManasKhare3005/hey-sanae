@@ -17,6 +17,9 @@ MODELS = ["Sofa_01", "throw_pillows_01", "potted_plant_04", "potted_plant_02", "
           "ceramic_vase_03", "side_table_01", "hanging_picture_frame_02", "book_encyclopedia_set_01"]
 TEXTURES = ["painted_plaster_wall", "wood_floor", "rough_linen"]
 RES = "2k"
+# the view out of the window by time of day: arid places like Tempe (2k HDR lights the room; the
+# tonemapped photo, shrunk to 8k, is what the camera sees through the window)
+HDRIS = {"day": "goegap", "golden": "camdeboo_road", "evening": "bambanani_sunset", "night": "dikhololo_night"}
 
 
 def get(url: str) -> bytes:
@@ -53,6 +56,20 @@ def main():
             info = res.get("jpg") or res.get("png")
             fetch(info["url"], info["size"], OUT / "textures" / name / f"{kind}.{info['url'].rsplit('.', 1)[1]}")
         print("texture", name, flush=True)
+    for when, name in HDRIS.items():
+        files = json.loads(get(f"https://api.polyhaven.com/files/{name}"))
+        hdr = files["hdri"]["2k"]["hdr"]
+        fetch(hdr["url"], hdr["size"], OUT / "hdri" / f"{when}.hdr")
+        view = OUT / "hdri" / f"{when}_view.jpg"
+        if not view.exists():
+            from io import BytesIO
+
+            from PIL import Image
+
+            Image.MAX_IMAGE_PIXELS = None
+            im = Image.open(BytesIO(get(files["tonemapped"]["url"]))).convert("RGB")
+            im.resize((8192, 4096), Image.LANCZOS).save(view, quality=92)
+        print("sky", when, name, flush=True)
     print("assets in", OUT)
 
 
