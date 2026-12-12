@@ -34,6 +34,7 @@ import { nameMorphs } from "./face";
 import { Bubble } from "../live2d/bubble";
 import { Season } from "./season";
 import { Room, type RoomSpec } from "./room";
+import { Plates } from "./plates";
 
 const params = new URLSearchParams(location.search);
 const FPS = Number(params.get("fps") ?? 90);
@@ -80,7 +81,7 @@ const CANVAS_TOP = STAGE ? 0 : BUBBLE;
 const viewH = () => Math.max(1, window.innerHeight - CANVAS_TOP);
 renderer.setSize(window.innerWidth, viewH());
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-Object.assign(renderer.domElement.style, { position: "fixed", left: "0", top: `${CANVAS_TOP}px`, height: `${viewH()}px` });
+Object.assign(renderer.domElement.style, { position: "fixed", left: "0", top: `${CANVAS_TOP}px`, height: `${viewH()}px`, zIndex: "2" });
 document.body.appendChild(renderer.domElement);
 const bubble = BUBBLE > 0 ? new Bubble(document.body, BUBBLE) : null;
 
@@ -103,7 +104,8 @@ function frameModel(v: VRM) {
   camera.position.set(shift, centre + 0.05, dist);
   camera.lookAt(shift, centre, 0);
 }
-scene.add(new THREE.AmbientLight(0xffffff, 0.9));
+const ambient = new THREE.AmbientLight(0xffffff, 0.9);
+scene.add(ambient);
 const sun = new THREE.DirectionalLight(0xffffff, 1.6);
 sun.position.set(0.6, 1.8, 2.2);
 scene.add(sun);
@@ -159,6 +161,7 @@ let micLiveUntil = 0;
 let hidden = false;
 let captureLabel = "";
 (window as unknown as { sanaeAvatar: unknown }).sanaeAvatar = {
+  camera: () => ({ pos: camera.position.toArray(), fov: camera.fov, aspect: camera.aspect, top: vrm ? (vrm.humanoid.getNormalizedBoneNode("head")?.getWorldPosition(new THREE.Vector3()).y ?? 0) + 0.28 : null }),
   setHidden: (h: boolean) => { hidden = h; },
   peek: (side: string) => behaviour?.setPeek(side),
   emotion: (e: string, ms = 60000) => behaviour?.setEmotion(e, ms),
@@ -354,6 +357,19 @@ if (STAGE) {
   const loadRoom = async () => {
     const a = api();
     if (!a?.room) { if (++tries < 100) setTimeout(loadRoom, 200); return; }   // pywebview's api comes a moment later
+    // the realistic room (Blender renders) if they're there, else the simple 3D one
+    try {
+      const spec = await a.room!();
+      const plates = await Plates.load("room", TOWARD === -1, spec.latitude, spec.longitude);
+      if (plates) {
+        const tick = () => plates.update(FAKE_DATE ?? new Date(), { ambient, key: sun });
+        tick();
+        setInterval(tick, 60_000);
+        return;
+      }
+    } catch (e) {
+      console.warn("room pictures", e);
+    }
     try {
       version = (await a.room_version?.()) ?? 0;
       await build(a);

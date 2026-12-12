@@ -44,6 +44,58 @@ function skyColours(elev: number): [THREE.Color, THREE.Color] {
   return [mix("#4f8fd8", "#3f8ee8", t), mix("#f6c08a", "#cfe7f7", t)];
 }
 
+/** The sky (and the desert outside) on a 2D canvas: the window's view, drawn for a time and sun height. */
+export function paintSky(c: HTMLCanvasElement, now: Date, elev: number, stars: [number, number, number][]) {
+  const x = c.getContext("2d")!;
+  const [top, horizon] = skyColours(elev);
+  const g = x.createLinearGradient(0, 0, 0, c.height);
+  g.addColorStop(0, `#${top.getHexString()}`);
+  g.addColorStop(0.78, `#${horizon.getHexString()}`);
+  x.fillStyle = g;
+  x.fillRect(0, 0, c.width, c.height);
+  if (elev < -4) {                                                      // stars, fading in with the dark
+    const a = Math.min(1, (-4 - elev) / 8);
+    for (const [sx, sy, r] of stars) {
+      x.fillStyle = `rgba(255,255,240,${a * (0.5 + 0.5 * Math.sin(sx * 999))})`;
+      x.fillRect(sx * c.width, sy * c.height, r * 1.6, r * 1.6);
+    }
+    const ph = moonPhase(now);                                          // the moon, lit by its phase
+    const mx = c.width * 0.7, my = c.height * 0.22, mr = 16;
+    x.fillStyle = `rgba(250,246,226,${a})`;
+    x.beginPath(); x.arc(mx, my, mr, 0, Math.PI * 2); x.fill();
+    // shadow disc: covers it at new moon, slides off to one side by full (waxing = lit on the right)
+    const off = (ph < 0.5 ? -1 : 1) * 2.1 * mr * Math.sin(Math.PI * ph);
+    x.fillStyle = `#${top.getHexString()}`;
+    x.beginPath(); x.arc(mx + off, my, mr + 0.5, 0, Math.PI * 2); x.fill();
+  } else {                                                              // the sun, low near sunrise / sunset
+    const sy = c.height * (0.78 - Math.min(0.65, Math.max(-0.1, elev / 50)));
+    const glow = x.createRadialGradient(c.width * 0.35, sy, 4, c.width * 0.35, sy, 70);
+    glow.addColorStop(0, "rgba(255,244,214,0.95)");
+    glow.addColorStop(0.25, "rgba(255,226,170,0.55)");
+    glow.addColorStop(1, "rgba(255,226,170,0)");
+    x.fillStyle = glow;
+    x.fillRect(0, 0, c.width, c.height);
+  }
+  // the desert outside: far mountains, then near hills with a couple of saguaros
+  const night = Math.max(0, Math.min(1, (2 - elev) / 10));
+  const far = new THREE.Color("#9c7f86").lerp(new THREE.Color("#252038"), night);
+  const near = new THREE.Color("#b58a63").lerp(new THREE.Color("#1a1626"), night);
+  x.fillStyle = `#${far.getHexString()}`;
+  x.beginPath(); x.moveTo(0, c.height);
+  for (let i = 0; i <= 12; i++) x.lineTo((c.width / 12) * i, c.height * (0.66 + 0.06 * Math.sin(i * 1.3) + 0.03 * Math.sin(i * 3.1)));
+  x.lineTo(c.width, c.height); x.fill();
+  x.fillStyle = `#${near.getHexString()}`;
+  x.beginPath(); x.moveTo(0, c.height);
+  for (let i = 0; i <= 8; i++) x.lineTo((c.width / 8) * i, c.height * (0.8 + 0.035 * Math.sin(i * 2.1)));
+  x.lineTo(c.width, c.height); x.fill();
+  for (const [cx, hgt] of [[0.22, 0.2], [0.8, 0.14]] as const) {
+    const bx = c.width * cx, by = c.height * 0.83, hh = c.height * hgt, w = 9;
+    x.fillRect(bx - w / 2, by - hh, w, hh);
+    x.fillRect(bx - 22, by - hh * 0.55, 18, 7); x.fillRect(bx - 22, by - hh * 0.8, 7, hh * 0.3);
+    x.fillRect(bx + 4, by - hh * 0.4, 16, 7); x.fillRect(bx + 13, by - hh * 0.68, 7, hh * 0.3);
+  }
+}
+
 export class Room {
   readonly group = new THREE.Group();
   private sky: THREE.CanvasTexture;
@@ -338,54 +390,7 @@ export class Room {
   }
 
   private drawSky(now: Date, elev: number) {
-    const c = this.skyCanvas, x = c.getContext("2d")!;
-    const [top, horizon] = skyColours(elev);
-    const g = x.createLinearGradient(0, 0, 0, c.height);
-    g.addColorStop(0, `#${top.getHexString()}`);
-    g.addColorStop(0.78, `#${horizon.getHexString()}`);
-    x.fillStyle = g;
-    x.fillRect(0, 0, c.width, c.height);
-    if (elev < -4) {                                                      // stars, fading in with the dark
-      const a = Math.min(1, (-4 - elev) / 8);
-      for (const [sx, sy, r] of this.stars) {
-        x.fillStyle = `rgba(255,255,240,${a * (0.5 + 0.5 * Math.sin(sx * 999))})`;
-        x.fillRect(sx * c.width, sy * c.height, r * 1.6, r * 1.6);
-      }
-      const ph = moonPhase(now);                                          // the moon, lit by its phase
-      const mx = c.width * 0.7, my = c.height * 0.22, mr = 16;
-      x.fillStyle = `rgba(250,246,226,${a})`;
-      x.beginPath(); x.arc(mx, my, mr, 0, Math.PI * 2); x.fill();
-      // shadow disc: covers it at new moon, slides off to one side by full (waxing = lit on the right)
-      const off = (ph < 0.5 ? -1 : 1) * 2.1 * mr * Math.sin(Math.PI * ph);
-      x.fillStyle = `#${top.getHexString()}`;
-      x.beginPath(); x.arc(mx + off, my, mr + 0.5, 0, Math.PI * 2); x.fill();
-    } else {                                                              // the sun, low near sunrise / sunset
-      const sy = c.height * (0.78 - Math.min(0.65, Math.max(-0.1, elev / 50)));
-      const glow = x.createRadialGradient(c.width * 0.35, sy, 4, c.width * 0.35, sy, 70);
-      glow.addColorStop(0, "rgba(255,244,214,0.95)");
-      glow.addColorStop(0.25, "rgba(255,226,170,0.55)");
-      glow.addColorStop(1, "rgba(255,226,170,0)");
-      x.fillStyle = glow;
-      x.fillRect(0, 0, c.width, c.height);
-    }
-    // the desert outside: far mountains, then near hills with a couple of saguaros
-    const night = Math.max(0, Math.min(1, (2 - elev) / 10));
-    const far = new THREE.Color("#9c7f86").lerp(new THREE.Color("#252038"), night);
-    const near = new THREE.Color("#b58a63").lerp(new THREE.Color("#1a1626"), night);
-    x.fillStyle = `#${far.getHexString()}`;
-    x.beginPath(); x.moveTo(0, c.height);
-    for (let i = 0; i <= 12; i++) x.lineTo((c.width / 12) * i, c.height * (0.66 + 0.06 * Math.sin(i * 1.3) + 0.03 * Math.sin(i * 3.1)));
-    x.lineTo(c.width, c.height); x.fill();
-    x.fillStyle = `#${near.getHexString()}`;
-    x.beginPath(); x.moveTo(0, c.height);
-    for (let i = 0; i <= 8; i++) x.lineTo((c.width / 8) * i, c.height * (0.8 + 0.035 * Math.sin(i * 2.1)));
-    x.lineTo(c.width, c.height); x.fill();
-    for (const [cx, hgt] of [[0.22, 0.2], [0.8, 0.14]] as const) {
-      const bx = c.width * cx, by = c.height * 0.83, hh = c.height * hgt, w = 9;
-      x.fillRect(bx - w / 2, by - hh, w, hh);
-      x.fillRect(bx - 22, by - hh * 0.55, 18, 7); x.fillRect(bx - 22, by - hh * 0.8, 7, hh * 0.3);
-      x.fillRect(bx + 4, by - hh * 0.4, 16, 7); x.fillRect(bx + 13, by - hh * 0.68, 7, hh * 0.3);
-    }
+    paintSky(this.skyCanvas, now, elev, this.stars);
     this.sky.needsUpdate = true;
   }
 }
