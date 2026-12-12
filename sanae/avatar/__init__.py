@@ -457,7 +457,7 @@ def fill_screen(rect: tuple[int, int, int, int]):
 def screen_watch(api: AvatarApi, setting, stop: threading.Event, every: float = 3.0):
     """Her screen moved: follow it. Plugged in or unplugged: start again in the other mode (the
     window's transparency is set up at start)."""
-    from .screens import stage_screen
+    from .screens import side, stage_screen
 
     def where(m):
         return None if m is None else m.rect
@@ -471,12 +471,13 @@ def screen_watch(api: AvatarApi, setting, stop: threading.Event, every: float = 
         found = stage_screen(setting)                              # settled: Windows rearranges in steps
         if where(found) == now:
             continue
-        if found is not None and now is not None:                  # same mode, new place: just move
+        if found is not None and now is not None and side(found) == side(api._stage):   # same side: just move
             log.info("avatar: her screen moved to %s", found.rect)
             api._stage, now = found, found.rect
             fill_screen(found.rect)
             continue
-        log.info("avatar: her screen %s, restarting the window", "plugged in" if found else "unplugged")
+        log.info("avatar: her screen %s, restarting the window",
+                 "plugged in" if now is None else "unplugged" if found is None else "moved to the other side")
         from ..app import launch_detached
 
         launch_detached("-m", "sanae.avatar", "--relaunch")
@@ -653,7 +654,7 @@ def main(argv: list[str] | None = None):
              + (f"&close_asleep={a.get('close_asleep_after_s', 8)}" if a.get("close_when_asleep", True) else "")
              + ("" if a.get("seasonal", True) else "&season=0"))
     api = AvatarApi(STATS, f"http://{d.get('host', '127.0.0.1')}:{d.get('port', 8765)}")
-    from .screens import stage_screen
+    from .screens import side, stage_screen
 
     api._stage = stage = None if live2d or args.snapshot else stage_screen(args.screen)
     if stage is not None:                           # her own screen: fill it, opaque, with a background
@@ -666,7 +667,7 @@ def main(argv: list[str] | None = None):
         except Exception:
             pass
         w, h = stage.size
-        stage_query = re.sub(r"&close_asleep=\d+", "", query) + "&stage=1"      # asleep, she stays (dozing) on her screen
+        stage_query = re.sub(r"&close_asleep=\d+", "", query) + f"&stage=1&side={side(stage)}"      # asleep, she stays (dozing) on her screen; side: she sits toward the laptop
         api._window = webview.create_window(
             TITLE, url=str(PAGE) + stage_query, js_api=api, width=int(w / scale), height=int(h / scale),
             x=int(stage.rect[0] / scale), y=int(stage.rect[1] / scale), frameless=True, easy_drag=False,

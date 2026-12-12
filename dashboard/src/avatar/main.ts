@@ -53,6 +53,9 @@ const CLOSE_ASLEEP_S = Number(params.get("close_asleep") || 0);
 const SEASON = params.get("season") !== "0";
 const FAKE_DATE = params.get("date") ? new Date(params.get("date") as string) : null;
 const STAGE = params.get("stage") === "1";
+// her screen beside the laptop: +1 = the laptop is to the right of her screen, -1 = to the left
+const SIDE = params.get("side");
+const TOWARD = STAGE ? (SIDE === "left" ? 1 : SIDE === "right" ? -1 : 0) : 0;
 if (STAGE) {
   document.body.classList.add("stage");
   window.addEventListener("contextmenu", (e) => e.preventDefault());    // a long press on the touch screen
@@ -91,8 +94,10 @@ function frameModel(v: VRM) {
   const span = FRAME === "full" ? top - 0.35 : 0.72;              // metres of the body in view
   const centre = top - span / 2;
   const dist = span / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
-  camera.position.set(0, centre + 0.05, dist);
-  camera.lookAt(0, centre, 0);
+  // her own screen: she sits in the third away from the laptop, so the room in front of her faces it
+  const shift = TOWARD * 0.58 * (span / 2) * camera.aspect;     // 2/3 clipped her sleeve
+  camera.position.set(shift, centre + 0.05, dist);
+  camera.lookAt(shift, centre, 0);
 }
 scene.add(new THREE.AmbientLight(0xffffff, 0.9));
 const sun = new THREE.DirectionalLight(0xffffff, 1.6);
@@ -104,6 +109,7 @@ window.addEventListener("resize", () => {
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, viewH());
   renderer.domElement.style.height = `${viewH()}px`;
+  if (vrm && TOWARD) frameModel(vrm);           // her place depends on the screen's shape
 });
 
 // ----- the model -----
@@ -198,6 +204,7 @@ loader.load(MODEL, (gltf) => {
   VRMUtils.removeUnnecessaryVertices(gltf.scene);
   VRMUtils.combineSkeletons(gltf.scene);
   VRMUtils.rotateVRM0(v);                       // VRoid 0.x models face -Z
+  v.scene.rotation.y += TOWARD * 0.3;           // her own screen: turned a little toward the laptop
   v.scene.traverse((o) => { o.frustumCulled = false; });
   if (TEX > 0) shrinkTextures(v.scene, TEX);
   sharpenTextures(v.scene);
@@ -327,6 +334,19 @@ function frame(now: number) {
 }
 requestAnimationFrame(frame);
 
+// ----- her own screen: no mouse; while idle, now and then a glance over at the laptop -----
+let glanceUntil = 0;
+let nextGlance = performance.now() + 15_000 + Math.random() * 30_000;
+function stageGaze() {
+  const now = performance.now();
+  if (!TOWARD || modeOf(link) !== "idle") { behaviour?.setCursor(null); return; }   // talking: she looks at you
+  if (now > nextGlance) {
+    glanceUntil = now + 1200 + Math.random() * 1300;
+    nextGlance = now + 25_000 + Math.random() * 45_000;
+  }
+  behaviour?.setCursor(now < glanceUntil ? TOWARD * 1.3 : null, 0);
+}
+
 // ----- the mouse: he looks at it when it's near -----
 const head = new THREE.Vector3();
 let cursorBusy = false;
@@ -334,6 +354,7 @@ setInterval(async () => {
   const a = api();
   if (!behaviour || !vrm || hidden || cursorBusy) return;
   if (lookOverride) { behaviour.setCursor(lookOverride[0], lookOverride[1]); return; }
+  if (STAGE) { stageGaze(); return; }           // her own screen: the mouse is almost never there
   if (!a?.cursor || !switches.cursor || modeOf(link) === "asleep") return;
   cursorBusy = true;
   try {

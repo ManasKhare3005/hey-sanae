@@ -102,6 +102,11 @@ def monitors() -> list[Monitor]:
     return found
 
 
+def side(m: Monitor) -> str:
+    """Which side of the laptop screen hers is on ("left" / "right"); the primary display starts at x 0."""
+    return "left" if m.rect[0] + m.rect[2] < 0 else "right"
+
+
 def stage_screen(setting) -> Monitor | None:
     try:
         return choose(monitors(), setting)
