@@ -455,8 +455,8 @@ def fill_screen(rect: tuple[int, int, int, int]):
 
 
 def screen_watch(api: AvatarApi, setting, stop: threading.Event, every: float = 3.0):
-    """Her screen plugged in, unplugged or moved: start again in the other mode (the window's
-    transparency and size are set up at start)."""
+    """Her screen moved: follow it. Plugged in or unplugged: start again in the other mode (the
+    window's transparency is set up at start)."""
     from .screens import stage_screen
 
     def where(m):
@@ -466,13 +466,23 @@ def screen_watch(api: AvatarApi, setting, stop: threading.Event, every: float = 
     while not stop.wait(every):
         if where(stage_screen(setting)) == now:
             continue
-        if stop.wait(2) or where(stage_screen(setting)) == now:     # settle: Windows rearranges in steps
+        if stop.wait(2):
+            return
+        found = stage_screen(setting)                              # settled: Windows rearranges in steps
+        if where(found) == now:
             continue
-        log.info("avatar: her screen changed, restarting the window")
+        if found is not None and now is not None:                  # same mode, new place: just move
+            log.info("avatar: her screen moved to %s", found.rect)
+            api._stage, now = found, found.rect
+            fill_screen(found.rect)
+            continue
+        log.info("avatar: her screen %s, restarting the window", "plugged in" if found else "unplugged")
         from ..app import launch_detached
 
         launch_detached("-m", "sanae.avatar", "--relaunch")
         stop.set()
+        # the window closes but WebView2 keeps the process (and its one-copy lock) alive: exit for sure
+        threading.Timer(1.5, os._exit, args=(0,)).start()
         if api._window is not None:
             api._window.destroy()
         return
@@ -562,6 +572,15 @@ def launch_with_sanae(cfg):
 def main(argv: list[str] | None = None):
     global PAGE, SIZE
     cfg = load_config()
+    if not logging.getLogger().handlers:            # pythonw: no console, so keep a small log of its own
+        from logging.handlers import RotatingFileHandler
+
+        (ROOT / "logs").mkdir(exist_ok=True)
+        handler = RotatingFileHandler(ROOT / "logs" / "avatar.log", maxBytes=500_000, backupCount=1, encoding="utf-8")
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+        logging.getLogger().addHandler(handler)
+        logging.getLogger().setLevel(logging.INFO)
+        logging.getLogger("pywebview").setLevel(logging.WARNING)
     a = cfg.get("avatar", {}) or {}
     live2d = a.get("renderer", "vrm") == "live2d"
     if live2d:
@@ -607,7 +626,9 @@ def main(argv: list[str] | None = None):
         time.sleep(0.25)
         instance = single_instance("SanaeAvatar")
     if instance is None:
+        log.info("avatar: another copy is running%s", " (gave up waiting)" if args.relaunch else "")
         return
+    log.info("avatar: starting%s", " (relaunch)" if args.relaunch else "")
     if not PAGE.exists():
         raise SystemExit("Build the dashboard first: cd dashboard && npm run build")
     if args.gpu == "low-power":
