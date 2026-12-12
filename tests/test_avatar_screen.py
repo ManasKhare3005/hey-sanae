@@ -53,11 +53,38 @@ def test_her_screen_moving_moves_the_window_and_unplugging_restarts_it(monkeypat
     monkeypatch.setattr(av, "fill_screen", moved.append)
     monkeypatch.setattr(app, "launch_detached", lambda *a: launched.append(a))
     monkeypatch.setattr(av.threading, "Timer", lambda *a, **k: type("T", (), {"start": lambda self: None})())
-    left = Monitor(MINI.device, (-1280, 800, 0, 1600), False, "GRA544B", 24)
-    where = iter([left, left, None, None])                  # moved (twice: settled), then unplugged
+    lower = Monitor(MINI.device, (2560, 800, 3840, 1600), False, "GRA544B", 24)
+    where = iter([lower, lower, None, None])                # moved (twice: settled), then unplugged
     monkeypatch.setattr(screens, "stage_screen", lambda s: next(where))
     api = av.AvatarApi(None)
     api._stage = MINI
     av.screen_watch(api, "auto", threading.Event(), every=0)
-    assert moved == [left.rect] and api._stage == left
+    assert moved == [lower.rect] and api._stage == lower
     assert launched == [("-m", "sanae.avatar", "--relaunch")]
+
+
+def test_which_side_of_the_laptop_her_screen_is_on():
+    from sanae.avatar.screens import side
+
+    assert side(MINI) == "right"
+    assert side(Monitor(MINI.device, (-1280, 800, 0, 1600), False, "GRA544B", 24)) == "left"
+    assert side(DESK) == "left"
+
+
+def test_her_screen_moving_to_the_other_side_restarts_the_window(monkeypatch):
+    import threading
+
+    import sanae.app as app
+    import sanae.avatar as av
+    import sanae.avatar.screens as screens
+
+    moved, launched = [], []
+    monkeypatch.setattr(av, "fill_screen", moved.append)
+    monkeypatch.setattr(app, "launch_detached", lambda *a: launched.append(a))
+    monkeypatch.setattr(av.threading, "Timer", lambda *a, **k: type("T", (), {"start": lambda self: None})())
+    left = Monitor(MINI.device, (-1280, 800, 0, 1600), False, "GRA544B", 24)
+    monkeypatch.setattr(screens, "stage_screen", lambda s: left)
+    api = av.AvatarApi(None)
+    api._stage = MINI
+    av.screen_watch(api, "auto", threading.Event(), every=0)
+    assert moved == [] and launched == [("-m", "sanae.avatar", "--relaunch")]
