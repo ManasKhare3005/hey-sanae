@@ -247,6 +247,14 @@ class AvatarApi:
         except Exception as exc:
             log.debug("pinning: %s", exc)
 
+    def room(self):
+        """Her room (furniture list) and where she lives (for the sky outside her window)."""
+        from ..config import load_config
+        from .room import load
+
+        loc = (load_config().get("briefing") or {}).get("location") or {}
+        return {**load(), "latitude": loc.get("latitude", 33.4255), "longitude": loc.get("longitude", -111.94)}
+
     def cursor(self):
         """The mouse relative to the window, and the window's size (screen pixels), or None if hidden."""
         if self._hidden_by_user or self._hidden_by_game:

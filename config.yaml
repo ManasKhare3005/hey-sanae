@@ -325,7 +325,7 @@ briefing:
   from_hour: 5
   until_hour: 12
   units: fahrenheit         # or celsius
-  location: {name: Austin, latitude: 30.2672, longitude: -97.7431}
+  location: {name: Tempe, latitude: 33.4255, longitude: -111.9400}
 
 projects:
   # Your code projects: every git repo in these folders (and one folder down, e.g. Jarvis/jarvis).

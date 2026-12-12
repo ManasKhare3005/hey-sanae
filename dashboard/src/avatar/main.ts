@@ -33,6 +33,7 @@ import { connect } from "./link";
 import { nameMorphs } from "./face";
 import { Bubble } from "../live2d/bubble";
 import { Season } from "./season";
+import { Room, type RoomSpec } from "./room";
 
 const params = new URLSearchParams(location.search);
 const FPS = Number(params.get("fps") ?? 90);
@@ -74,10 +75,12 @@ const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPr
 renderer.setClearColor(0x000000, 0);
 renderer.setPixelRatio(window.devicePixelRatio * SCALE);
 // the canvas sits below the bubble strip
-const viewH = () => Math.max(1, window.innerHeight - BUBBLE);
+// her own screen: the room fills the window and the bubble floats over it
+const CANVAS_TOP = STAGE ? 0 : BUBBLE;
+const viewH = () => Math.max(1, window.innerHeight - CANVAS_TOP);
 renderer.setSize(window.innerWidth, viewH());
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-Object.assign(renderer.domElement.style, { position: "fixed", left: "0", top: `${BUBBLE}px`, height: `${viewH()}px` });
+Object.assign(renderer.domElement.style, { position: "fixed", left: "0", top: `${CANVAS_TOP}px`, height: `${viewH()}px` });
 document.body.appendChild(renderer.domElement);
 const bubble = BUBBLE > 0 ? new Bubble(document.body, BUBBLE) : null;
 
@@ -91,8 +94,9 @@ function frameModel(v: VRM) {
   v.scene.updateMatrixWorld(true);
   const head = v.humanoid.getNormalizedBoneNode("head")?.getWorldPosition(new THREE.Vector3());
   const top = (head?.y ?? 1.45) + 0.28;                           // head bone sits at the base of the skull
-  const span = FRAME === "full" ? top - 0.35 : 0.72;              // metres of the body in view
-  const centre = top - span / 2;
+  // metres of the body in view; her own screen shows more of her room
+  const span = FRAME === "full" ? top - 0.35 : STAGE ? 0.95 : 0.72;
+  const centre = STAGE ? top - 0.38 : top - span / 2;      // her own screen: head high, room above her
   const dist = span / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
   // her own screen: she sits in the third away from the laptop, so the room in front of her faces it
   const shift = TOWARD * 0.58 * (span / 2) * camera.aspect;     // 2/3 clipped her sleeve
@@ -124,6 +128,7 @@ setInterval(updateSeason, 60_000);          // a new day / midnight changes the 
 
 type Api = {
   cursor?: () => Promise<[number, number, number, number] | null>;
+  room?: () => Promise<RoomSpec>;
   listen?: () => void; open_app?: () => void; reset_position?: () => void;
   busy?: (b: boolean) => void; hide?: () => void; show?: () => void; activity?: (b: boolean) => void;
   report?: (x: unknown) => void; shape?: (cols: number, rows: number, runs: number[][]) => void; snapshot?: (x: string, mode?: string) => void; toggle?: () => void; close?: () => void };
@@ -333,6 +338,24 @@ function frame(now: number) {
   }
 }
 requestAnimationFrame(frame);
+
+// ----- her own screen: her room (furniture from data/room.json), its sky and light kept to the clock -----
+if (STAGE) {
+  let tries = 0;
+  const loadRoom = async () => {
+    const a = api();
+    if (!a?.room) { if (++tries < 100) setTimeout(loadRoom, 200); return; }   // pywebview's api comes a moment later
+    try {
+      const room = new Room(await a.room(), TOWARD || 1);
+      scene.add(room.group);
+      setInterval(() => room.update(FAKE_DATE ?? new Date()), 60_000);
+      if (FAKE_DATE) room.update(FAKE_DATE);
+    } catch (e) {
+      console.warn("room", e);
+    }
+  };
+  loadRoom();
+}
 
 // ----- her own screen: no mouse; while idle, now and then a glance over at the laptop -----
 let glanceUntil = 0;
