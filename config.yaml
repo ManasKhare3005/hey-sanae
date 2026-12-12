@@ -194,6 +194,7 @@ avatar:
   close_when_asleep: true  # "go to sleep" closes the avatar after she dozes off (frees ~600 MB); back when the models wake
   close_asleep_after_s: 8
   seasonal: true           # holiday hats and seasonal hair clips, a bun late at night, sleepy eyes after midnight
+  look: 3d                 # her own screen: 3d = lit like a real figure (soft shading, highlights, shadows); toon = the flat anime look
   screen: auto             # her own screen: auto = a small second display (the 7" touch screen) she fills; off = always the corner; or an EDID code like GRA544B
 
 hotkey:
