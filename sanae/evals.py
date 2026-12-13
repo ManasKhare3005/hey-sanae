@@ -69,6 +69,23 @@ def judge(turn: dict, calls: list[tuple[str, dict]]) -> tuple[bool, bool, str]:
     return True, True, ""
 
 
+class EvalVault:
+    """Just enough of vault.Vault for its router: two saved items, nothing real behind them."""
+    ready = True
+
+    def __init__(self):
+        self.pending = None
+
+    @staticmethod
+    def items():
+        return [{"id": "1", "label": "wifi password", "kind": "password"}, {"id": "2", "label": "netflix pin", "kind": "pin"}]
+
+    def route(self, text: str):
+        from .vault import vault_route
+
+        return vault_route(text, self)
+
+
 def build_for_eval(cfg):
     """A full Sanae (all tools registered) with temporary storage and every tool stubbed."""
     from .events import EventBus
@@ -87,6 +104,11 @@ def build_for_eval(cfg):
     confirms: list[str] = []
     # No approval broker: risky tools are approved straight away (from the phone they'd wait for a tap)
     ctx, llm, agent = build(cfg, lambda prompt: confirms.append(prompt) or True, lambda *a: None, bus=bus)
+    if getattr(ctx, "vault", None) is None:       # no Windows Hello in a lab run: a stand-in so vault requests route
+        ctx.vault = EvalVault()
+        from .tools import vault as vault_tools
+
+        vault_tools.register(agent.registry)   # its tools only exist with a vault (stubbed below like the rest)
     calls: list[tuple[str, dict]] = []
     for name, tool in agent.registry.tools.items():
         def stub(_name=name, **kwargs):

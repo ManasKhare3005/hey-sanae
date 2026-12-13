@@ -121,6 +121,11 @@ def _clock(t: str) -> str:
     return re.sub(r":00(?=[ap])", "", t)
 
 
+LATE_TALK = re.compile(r"\b(so|super|really|this|pretty) late\b|\blate (night|again)\b|\b(almost|nearly|past) (one|two|three|"
+                       r"midnight|\d{1,2}(:\d\d)?\s?am)\b|\b\d{1,2}(:\d\d)?\s?am\b|\b(shouldn'?t you be|go to) (sleep|bed|asleep)\b|"
+                       r"\bup (so )?late\b|\bstill up\b", re.I)
+
+
 def worn_words(replies: list[str], user_lines: list[str], least: int = 2) -> list[str]:
     """Words she's used in `least` of her recent replies that the user never said: the metaphor
     the small model clings to for a whole chat ("storm" in every reply, even a reminder)."""
@@ -236,6 +241,9 @@ class Conversation:
             recent = [self.turns[i] for i in window][-4:]
             worn = worn_words([str(m.get("content") or "") for t in recent for m in t if m.get("role") == "assistant"],
                               [_TIME.sub("", said(m)) for t in recent for m in t if m.get("role") == "user"])
+            if any(LATE_TALK.search(str(m.get("content") or "")) for t in recent for m in t if m.get("role") == "assistant"):
+                # she said "it's almost 1 AM, shouldn't you be sleeping?" in nearly every reply (2026-12-13 lab)
+                parts.append("You already mentioned how late it is: don't bring up the hour or sleep again unless they do")
             if worn:
                 parts.append("You've said " + ", ".join(f'"{w}"' for w in worn[:5]) + " in your last few "
                              "replies; leave those words and that picture behind now")

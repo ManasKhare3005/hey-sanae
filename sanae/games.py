@@ -32,6 +32,10 @@ OPENERS = [
     "would you rather have free coffee forever, or free Wi-Fi everywhere?",
     "would you rather be famous for something silly, or unknown for something great?",
 ]
+BYE = re.compile(r"\b(good ?night|night night|going to (sleep|bed)|off to (sleep|bed)|gotta go|got to go|bye|"
+                 r"see you|talk later|ttyl|heading out)\b", re.I)
+PICKED = re.compile(r"\b(rather|pick|choose|go with|definitely|obviously|easy|the first|the second|first one|"
+                    r"second one|both|neither|option)\b", re.I)
 GIVE_UP = re.compile(r"\b(i give up|tell me (the answer|what it is)|what was it)\b", re.I)
 
 
@@ -98,6 +102,13 @@ class Games:
         now = self.clock()
         if now - g.last > IDLE_END_S:
             self.game = None
+            return None
+        if BYE.search(user_text):
+            self.game = None                        # "I'm going to sleep" ends the game, it doesn't get a new question
+            return None
+        if g.kind == "would_you_rather" and not PICKED.search(user_text) and (
+                now - g.last > 120 or len(user_text.split()) > 6 or user_text.rstrip().endswith("?")):
+            self.game = None                        # not a pick (a question, a request, later): they've moved on
             return None
         g.last = now
         if g.kind == "twenty_questions":

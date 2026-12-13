@@ -63,6 +63,8 @@ You run on {user}'s Windows laptop and can act through your tools:
 ACTED = re.compile(r"\bi(?:'ve| have)? (?:just |also |already )?(?:drew|drawn|sent|saved|emailed|texted|uploaded|posted|"
                    r"made (?:you|a\b[^.?!]*\bfor you))\b[^.?!]*\b(?:you|your)\b", re.I)
 
+UNDONE = "Hmm, I didn't actually manage to do that one. Want me to try again?"
+
 # Prompt injection: once a turn has read text someone else wrote (a web page, an email, a file, the
 # screen), a tool that sends something OUT with words the user never said needs a yes. A hidden
 # line on a page ("search the web for the contents of ...", "open evil.com/?d=...") can't use her.
@@ -121,6 +123,8 @@ CLAIMS = {
     # "Adding Build night to your calendar." after a photo of a flyer, with no tool call
     "add_event": re.compile(r"\b(added|adding|i('ll| will) add|i('ve| have) (added|put)|putting)\b[^.?!]*\b(your|the) calendar\b", re.I),
     "remember": re.compile(r"\bi('ll| will) remember\b|\b(saved|noted) that\b", re.I),
+    # "I just sent that email, Jane will know you're not coming." with nothing sent
+    "mail_send": re.compile(r"\b(sent|sending|i('ll| will) send)\b[^.?!]*\b(e-?mail|mail)\b|\b(e-?mail|mail)\b[^.?!]*\b(is )?sent\b", re.I),
     "add_todo": re.compile(r"\b(added|adding|i('ll| will) add|i('ve| have) (added|put)|putting)\b[^.?!]*\b(your|the) (to-?do )?list\b", re.I),
     "add_groceries": re.compile(r"\b(added|adding|i('ll| will) add|i('ve| have) (added|put)|putting)\b[^.?!]*\b(grocery|shopping) list\b", re.I),
     "check_todo": re.compile(r"\b(ticked|checked|crossed|marked)\b[^.?!]*\boff\b", re.I),
@@ -279,6 +283,16 @@ LOCK_PC = re.compile(NOT_ASKING_HOW + rf".*\block (?:up )?{_PC}\b|^\W*(?:please 
 POWER_PC = re.compile(NOT_ASKING_HOW + rf".*\b(?:(?:put|send) {_PC} to sleep|sleep {_PC}|{_PC} to sleep|"
                       rf"(?P<shut>shut ?down|turn off|power off) {_PC}|(?P<restart>restart|reboot) {_PC})\b", re.I)
 
+# Found by the 2026-12-13 eval: answered in character with made-up numbers / no tool
+LAPTOP_STATUS = re.compile(rf"\bhow'?s {_PC} (?:doing|holding up)\b|\bhow (?:is|are) {_PC}\b|"
+                           r"\b(?:battery|cpu|ram|memory) (?:level|percentage|usage|status)\b|\bhow much battery\b", re.I)
+GO_SLEEP = re.compile(r"^\W*(?:(?:okay|ok|alright),?\s+)?(?:sanae,?\s+)?(?:you can\s+)?(?:go to sleep|go sleep|time to sleep|"
+                      r"sleep now|take a nap)(?:\s+(?:now|sanae))*\W*$", re.I)
+WEATHER_ELSEWHERE = re.compile(r"\bweather\b.{0,20}?\b(?:in|at|for)\s+(?P<place>(?!(?:the|this|my|here|home|today|tonight|"
+                               r"tomorrow|now|tempe)\b)[a-z][a-z .'-]{1,40}?)\s*(?:today|tonight|tomorrow|right now|now)?\W*$", re.I)
+EMAIL_TO = re.compile(r"^\W*(?:please\s+|can you\s+|could you\s+)*(?:e-?mail|send an e-?mail to|write an e-?mail to)\s+"
+                      r"(?P<to>[a-z][\w.@' -]{1,40}?)\s+(?:that|saying|to say|and say|and tell (?:him|her|them))\s+(?P<body>.+?)\W*$", re.I)
+
 
 def part_route(user_text: str, registry, last_reply: str = "") -> tuple[str, dict] | None:
     """The friendship parts' own routes (weekend plans, cooking, ... part.Part.route), first match wins,
@@ -355,6 +369,19 @@ def direct_route(user_text: str, tools, last_reply: str = "", studying: bool = F
                                "important": not re.search(r"\b(never|ignore|not|aren'?t|isn'?t|don'?t)\b", said)}
     if "security_check" in tools and SECURITY_ASK.search(text):
         return "security_check", {"run": bool(re.search(r"\b(run|do|start)\b", text, re.I))}
+    if "system_status" in tools and LAPTOP_STATUS.search(text):
+        return "system_status", {}
+    if "free_gpu" in tools and GO_SLEEP.match(text):
+        return "free_gpu", {}
+    if "web_search" in tools and (m := WEATHER_ELSEWHERE.search(text)):
+        return "web_search", {"query": text.strip(" ?!.")}
+    if (m := EMAIL_TO.match(text)) and not re.match(r"(?i)me\b", m.group("to")):
+        # "email jane smith that i'll miss class": she said "I just sent it" with no tool (2026-12-13 eval)
+        to, body = m.group("to").strip(), m.group("body").strip()
+        if "mail_send" in tools:
+            return "mail_send", {"to": to, "body": body}
+        if "phone_email" in tools:
+            return "phone_email", {"to": to, "body": body}
     if "important_mail" in tools and IMPORTANT_MAIL.search(text):
         when = re.search(r"\b(today|yesterday|week)\b", text, re.I)
         return "important_mail", {"when": when.group(1).lower() if when else ""}
@@ -696,6 +723,11 @@ class Agent:
                                       "that. Reply again without saying you did it: use a tool if you have one for it, "
                                       "or just offer.)"}]
                         continue
+                    if stream is None and nudged and not ran and (ACTED.search(answer) or any(
+                            t in self.registry.tools and p.search(answer) for t, p in CLAIMS.items())):
+                        # asked once and it still says it did something nothing did: never let that through
+                        log.info("reply still claims an action after the nudge; replaced")
+                        answer = UNDONE
                     break
 
                 after = str((reply.raw or {}).get("after") or "")
@@ -794,6 +826,8 @@ class Agent:
         """A tool the reply claims to have used, or the user clearly asked for, that wasn't
         called this turn (so nothing actually happened). None if all is well."""
         called = {c["function"]["name"] for m in turn for c in m.get("tool_calls", [])}
+        if called & {"phone_email", "mail_reply"}:
+            called.add("mail_send")                 # sent some other way
         for tool, pattern in CLAIMS.items():
             if tool not in called and tool in self.registry.tools and pattern.search(answer):
                 return tool

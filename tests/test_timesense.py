@@ -57,5 +57,5 @@ def test_lock_and_sleep_go_straight_to_their_tools():
     assert direct_route("can you put my laptop to sleep please", tools) == ("power", {"action": "sleep"})
     assert direct_route("shut down my computer", tools) == ("power", {"action": "shutdown"})
     assert direct_route("how do I lock my laptop?", tools) is None
-    assert direct_route("go to sleep", tools) is None                  # that's free_gpu (the model decides)
+    assert direct_route("go to sleep", tools) in (None, ("free_gpu", {}))   # her own sleep (free_gpu), never the laptop's
     assert direct_route("put my phone to sleep", tools) is None
