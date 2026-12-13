@@ -134,7 +134,8 @@ function clip(kind: Clip): THREE.Group {
 
 function bun(hair: number): THREE.Group {
   const g = new THREE.Group();
-  const mat = toon(hair);
+  // shaded like her hair (a flat toon black read as a blob on top of her head)
+  const mat = new THREE.MeshStandardMaterial({ color: hair, roughness: 0.42, metalness: 0 });
   g.add(mesh(new THREE.SphereGeometry(0.06, 20, 16), mat, [0, 0, 0]));
   g.add(mesh(new THREE.SphereGeometry(0.035, 14, 10), mat, [0.03, 0.025, 0.02]));
   g.add(mesh(new THREE.TorusGeometry(0.045, 0.012, 10, 28), toon(0x22d3ee, 0x0a3a44), [0, -0.035, -0.012], [1.2, 0, 0]));
@@ -151,6 +152,12 @@ export class Season {
 
   constructor(vrm: VRM, private enabled = true, private fixedDate: Date | null = null) {
     this.head = vrm.humanoid.getRawBoneNode("head");
+    if (this.head && vrm.meta?.metaVersion === "1") {   // VRM 1.0 heads face +Z: a turned mount keeps the 0.x placements
+      const mount = new THREE.Object3D();
+      mount.rotation.y = Math.PI;
+      this.head.add(mount);
+      this.head = mount;
+    }
     vrm.scene.traverse((o) => {
       const mats = (o as THREE.Mesh).material;
       for (const mat of (Array.isArray(mats) ? mats : mats ? [mats] : []) as (THREE.Material & { color?: THREE.Color; emissive?: THREE.Color })[]) {
@@ -183,7 +190,7 @@ export class Season {
     const add = (bone: THREE.Object3D | null, o: THREE.Object3D) => { if (bone) { bone.add(o); this.parts.push(o); } };
     if (look.hat) add(this.head, hat(look.hat));
     if (look.clip && !look.hat) add(this.head, clip(look.clip));
-    if (look.bun && look.hat !== "santa") add(this.head, bun(0x1d1719));
+    if (look.bun && look.hat !== "santa") add(this.head, bun(0x2a2224));
     if (look.rim !== undefined) {
       for (const r of this.rims) {
         r.mat.color?.setHex(look.rim);

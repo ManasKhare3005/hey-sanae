@@ -49,7 +49,7 @@ export function wear(v: VRM, kind: Kind, name: string): string {
   v.scene.traverse((o) => {
     if (kind === "hair" && o.name === "Headphones" && !grown) { o.scale.setScalar(lift); grown = true; }
     if (o.name.startsWith(PREFIX[kind])) o.visible = o.name === PREFIX[kind] + pick;
-    else if (kind === "hair" && o.name === "Hair001") o.visible = pick === DEFAULT.hair;
+    else if (kind === "hair" && o.name.startsWith("Hair001")) o.visible = pick === DEFAULT.hair;
     else if (kind === "outfit" && (o as THREE.Mesh).isMesh && BUILT_IN.test(materialName(o))) o.visible = pick === DEFAULT.outfit;
   });
   return pick;

@@ -213,6 +213,14 @@ let timingOn = false;
 const switches = { shape: true, cursor: true };
 const loadStart = performance.now();
 let loadMs = 0;
+/** VRM 1.0 models face +Z where VRoid 0.x ones face -Z: her poses (written for 0.x) turned half round. */
+let VRM1 = false;
+function mirrorPose(v: VRM) {
+  for (const name of Object.keys(v.humanoid.humanBones)) {
+    const q = v.humanoid.getNormalizedBoneNode(name as never)?.quaternion;
+    if (q) q.set(-q.x, q.y, -q.z, q.w);
+  }
+}
 
 const loader = new GLTFLoader();
 loader.register((parser) => new VRMLoaderPlugin(parser));
@@ -222,6 +230,7 @@ loader.load(MODEL, (gltf) => {
   VRMUtils.removeUnnecessaryVertices(gltf.scene);
   VRMUtils.combineSkeletons(gltf.scene);
   VRMUtils.rotateVRM0(v);                       // VRoid 0.x models face -Z
+  VRM1 = v.meta?.metaVersion === "1";
   v.scene.rotation.y += TOWARD * 0.3;           // her own screen: turned a little toward the laptop
   v.scene.traverse((o) => { o.frustumCulled = false; });
   if (TEX > 0) shrinkTextures(v.scene, TEX);
@@ -344,7 +353,11 @@ function frame(now: number) {
     // a busy GPU), so long frames are split into ~60 Hz steps
     hairAir?.update(clock.elapsedTime);
     const steps = Math.min(6, Math.ceil(dt * 60 - 0.01));
-    for (let i = 0; i < steps; i++) vrm.update(dt / steps);
+    for (let i = 0; i < steps; i++) {
+      if (VRM1) mirrorPose(vrm);                                // her poses are written for VRM 0.x bones
+      vrm.update(dt / steps);
+      if (VRM1) mirrorPose(vrm);
+    }
     behaviour.face.apply();                                     // after vrm.update: brows, eyes, mouth corners
   }
   renderer.render(scene, camera);

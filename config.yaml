@@ -188,7 +188,7 @@ avatar:
   hide_for_fullscreen_games: true   # games only: maximised Chrome / videos don't hide it
   games: []                # extra game .exe names, if one isn't detected (e.g. ["MyGame.exe"])
   efficiency_cores: true   # pin to the E-cores while Whisper transcribes
-  model: avatar/sanae.vrm  # the VRM under dashboard/dist (empty = avatar/model.vrm, the old Max edition)
+  model: avatar/sanae-v2.vrm  # the VRM under dashboard/dist (empty = avatar/model.vrm, the old Max edition)
   bubbles: true            # what she says in a speech bubble above her head (adds 84 px to the window)
   edge_peek: true          # drag her past the left/right screen edge: she tucks in there and peeks out
   close_when_asleep: true  # "go to sleep" closes the avatar after she dozes off (frees ~600 MB); back when the models wake
