@@ -7,6 +7,10 @@
   box-shadow: 0 0 0 1.5px rgba(159, 232, 255, 0.95), 0 0 14px rgba(159, 232, 255, 0.55);
   opacity: 0; transition: opacity 0.22s ease, transform 0.22s ease; pointer-events: none; cursor: default;
 }
+/* her own screen: above the room and her (the room picture and the 3D canvas covered it), larger text,
+   placed over her head by the page (left / bottom set each frame) */
+#bubble { z-index: 10; }
+#bubble.stage { bottom: auto; font-size: 19px; padding: 9px 16px 10px; border-radius: 18px; max-width: min(520px, calc(100% - 28px)); }
 #bubble.on { opacity: 1; transform: translate(-50%, 0) scale(1); pointer-events: auto; }
 #bubble::after {
   content: ""; position: absolute; left: 50%; bottom: -6px; width: 12px; height: 12px; margin-left: -6px;

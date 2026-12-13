@@ -32,6 +32,15 @@ export class Bubble {
     parent.appendChild(this.el);
   }
 
+  /** Her own screen: the bubble's tail points at (x, y) in window pixels (just above her head). */
+  placeAt(x: number, y: number) {
+    this.el.classList.add("stage");
+    const half = Math.min(this.el.offsetWidth / 2, window.innerWidth / 2 - 14);
+    const cx = Math.min(Math.max(x, half + 14), window.innerWidth - half - 14);
+    this.el.style.left = `${cx}px`;
+    this.el.style.top = `${Math.max(8, y - this.el.offsetHeight - 10)}px`;
+  }
+
   get visible() { return this.shown; }
 
   dismiss() {

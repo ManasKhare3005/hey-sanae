@@ -317,6 +317,13 @@ function frame(now: number) {
     if (now - asleepSince > CLOSE_ASLEEP_S * 1000) { asleepSince = Infinity; api()?.close?.(); }
   } else if (asleepSince !== Infinity) asleepSince = 0;
   bubble?.update(mode, link, now);
+  if (STAGE && bubble?.visible && vrm) {                  // her own screen: keep it over her head
+    const head = vrm.humanoid.getNormalizedBoneNode("head");
+    if (head) {
+      const p = head.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.26, 0)).project(camera);
+      bubble.placeAt((p.x + 1) / 2 * window.innerWidth, (1 - p.y) / 2 * window.innerHeight);
+    }
+  }
   // tell the window when she's busy (talking, listening, thinking, a bubble or gesture): tucked in at a screen edge she peeks out
   const active = (mode !== "idle" && mode !== "asleep") || micLive || !!bubble?.visible || !!behaviour?.gesturing;
   if (active !== wasActive) { wasActive = active; api()?.activity?.(active); }
