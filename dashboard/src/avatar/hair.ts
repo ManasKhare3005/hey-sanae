@@ -11,7 +11,7 @@ type Joint = { bone: THREE.Object3D; settings: { gravityDir: THREE.Vector3; grav
 export class HairAir {
   private joints: { j: Joint; dir: THREE.Vector3; power: number; phase: number }[] = [];
 
-  constructor(vrm: VRM, private strength = 0.22) {
+  constructor(vrm: VRM, private strength = 0.06) {
     const manager = vrm.springBoneManager as unknown as { joints: Set<Joint> } | undefined;
     for (const j of manager?.joints ?? []) {
       if (!/^HairJoint/.test(j.bone.name)) continue;

@@ -33,7 +33,7 @@ COLLIDER_GROW = {"J_Bip_C_Spine": (1.03, 0.01), "J_Bip_C_UpperChest": (1.0, 0.01
                  "UpperArm": (1.1, 0.008), "LowerArm": (1.06, 0.0)}
 
 HAIR_JOINTS = 3            # new joints per chain, down to the hair's end
-SPRING = {"stiffiness": 0.42, "gravityPower": 0.12, "gravityDir": {"x": 0, "y": -1, "z": 0}, "dragForce": 0.32,
+SPRING = {"stiffiness": 0.78, "gravityPower": 0.04, "gravityDir": {"x": 0, "y": -1, "z": 0}, "dragForce": 0.5,
           "hitRadius": 0.018}
 
 
