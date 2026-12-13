@@ -239,6 +239,7 @@ loader.load(MODEL, (gltf) => {
   restPose(v);
   WORN.hair = wear(v, "hair", WORN.hair);
   WORN.outfit = wear(v, "outfit", WORN.outfit);
+  WORN.extra = wear(v, "extra", WORN.extra);
   if (STAGE) wardrobe = new Wardrobe(v, WORN, (kind, name) => { WORN[kind] = name; api()?.wear?.(kind, name); });
   hairAir = new HairAir(v);
   frameModel(v);
@@ -300,7 +301,7 @@ function restPose(v: VRM) {
 // ----- loop with a frame cap -----
 const clock = new THREE.Clock();
 // what she wears: hairstyle + outfit (wardrobe.ts); the window remembers the last pick
-const WORN: Record<Kind, string> = { hair: params.get("hair") || "long", outfit: params.get("outfit") || "varsity" };
+const WORN: Record<Kind, string> = { hair: params.get("hair") || "long", outfit: params.get("outfit") || "varsity", extra: params.get("extra") || "none" };
 let wardrobe: Wardrobe | null = null;
 let hairAir: HairAir | null = null;
 let last = 0;

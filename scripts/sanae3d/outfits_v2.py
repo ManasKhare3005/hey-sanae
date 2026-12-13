@@ -1,0 +1,341 @@
+"""Outfits for Sanae's VRoid 1.0 model, borrowed from other VRoid models (VRoid Hub, alterations allowed).
+
+    .venv/Scripts/python scripts/sanae3d/outfits_v2.py            # base + every outfit -> sanae-v2.vrm
+
+Each donor's clothes AND its body skin move onto Sanae (the donor deleted the skin its clothes hide, and
+legwear such as tights is painted on the body texture, so the skin belongs to the outfit). Wearing an
+outfit hides her own body mesh (skin + her jacket and pants) and shows "Outfit_<name>" instead.
+
+Fitting: every vertex is carried by the donor's bones onto Sanae's bones (linear blend skinning with
+donor rest -> Sanae rest per bone), then corrected by how her real skin differs: VRoid bodies share one
+UV layout, so body vertices that match hers by UV tell exactly where her skin is, and that correction
+spreads to nearby clothing. Clothes poking into her skin are pushed out. The donor's skin texture is
+recoloured to her skin tone (legwear and underwear keep their colours).
+
+Extras (worn on top of any outfit): "Extra_<name>" nodes, e.g. the cat ears.
+"""
+from __future__ import annotations
+
+import io
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+from scipy.spatial import cKDTree
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from sanae.avatar.edition import png, read_glb, write_glb  # noqa: E402
+from sanae.avatar.refine import buffers  # noqa: E402
+
+AVATAR = ROOT / "dashboard" / "public" / "avatar"
+BASE = AVATAR / "sanae-v2.base.vrm"
+OUT = AVATAR / "sanae-v2.vrm"
+DONORS = ROOT / "data" / "avatar-candidates" / "outfits"
+# wardrobe name -> VRoid Hub download (all: alterations allowed)
+OUTFITS = {
+    "snow_hoodie": "1002966322078758837",
+    "grey_dress": "1487707217172837975",
+    "mint_blouse": "2952184614904072712",
+    "red_dress": "3303170397502850759",
+    "biker_jacket": "3555707717016745752",
+    "cream_cargo": "4062857678773817288",
+    "black_dress": "4113751028795724452",
+    "denim_tie": "4543392870840671797",
+    "blouse_navy": "4831363895569171716",
+    "autumn_trench": "5415753460978123222",
+    "white_dress": "6420222909404783170",
+    "hoodie_skirt": "8028327870121147647",
+    "knit_shorts": "8095158355822189808",
+}
+EXTRAS = {"catears": ("4543392870840671797", "Accessory_CatEar")}
+SKIP = ("Accessory_",)            # donors' accessories stay out of the outfits (extras are taken on their own)
+GAP = 0.004                       # clothes stay this far outside her skin (m)
+TEX = 1024                        # outfit textures at most this size (13 outfits at 2048 px filled ~100 MB)
+
+
+def world_matrices(g: dict) -> list[np.ndarray]:
+    from scipy.spatial.transform import Rotation
+    n = len(g["nodes"])
+    local = []
+    for nd in g["nodes"]:
+        m = np.eye(4)
+        if "matrix" in nd:
+            m = np.array(nd["matrix"]).reshape(4, 4).T
+        else:
+            s = np.diag(list(nd.get("scale", [1, 1, 1])) + [1])
+            r = np.eye(4)
+            r[:3, :3] = Rotation.from_quat(nd.get("rotation", [0, 0, 0, 1])).as_matrix()
+            t = np.eye(4)
+            t[:3, 3] = nd.get("translation", [0, 0, 0])
+            m = t @ r @ s
+        local.append(m)
+    parent = {c: i for i, nd in enumerate(g["nodes"]) for c in nd.get("children", [])}
+    out: list[np.ndarray | None] = [None] * n
+
+    def w(i):
+        if out[i] is None:
+            out[i] = (w(parent[i]) if i in parent else np.eye(4)) @ local[i]
+        return out[i]
+    return [w(i) for i in range(n)]
+
+
+class Model:
+    def __init__(self, path: Path):
+        self.g, blob = read_glb(path.read_bytes())
+        g = self.g
+        self.views = [blob[v.get("byteOffset", 0):v.get("byteOffset", 0) + v["byteLength"]] for v in g["bufferViews"]]
+        self.arr, _, self.add_acc = buffers(g, self.views)
+        self.vrm1 = "VRMC_vrm" in g.get("extensions", {})
+        self.flip = np.array([1.0, 1, 1]) if self.vrm1 else np.array([-1.0, 1, -1])    # VRM 0.x faces -Z
+        mi = next(i for i, m in enumerate(g["meshes"]) if m["name"].startswith("Body"))
+        self.body_mesh = mi
+        self.body_node = next(n for n in g["nodes"] if n.get("mesh") == mi)
+        prims = g["meshes"][mi]["primitives"]
+        a = prims[0]["attributes"]
+        assert all(p["attributes"]["POSITION"] == a["POSITION"] for p in prims)
+        self.P = self.arr(a["POSITION"]).astype(float) * self.flip
+        self.N = self.arr(a["NORMAL"]).astype(float) * self.flip
+        self.UV = self.arr(a["TEXCOORD_0"]).astype(float)
+        self.J = self.arr(a["JOINTS_0"]).astype(int)
+        self.W = self.arr(a["WEIGHTS_0"]).astype(float)
+        self.W /= np.maximum(self.W.sum(1, keepdims=True), 1e-9)
+        skin = g["skins"][self.body_node["skin"]]
+        self.joint_nodes = skin["joints"]
+        self.joints = [g["nodes"][k]["name"] for k in skin["joints"]]
+        wm = world_matrices(g)
+        F = np.diag(list(self.flip) + [1])
+        self.bone = {g["nodes"][k]["name"]: F @ wm[k] @ F for k in range(len(g["nodes"]))}
+        self.parent = {g["nodes"][c]["name"]: nd["name"] for nd in g["nodes"] for c in nd.get("children", [])}
+        self.prims = [(self.mat_name(p), self.arr(p["indices"]).reshape(-1).astype(int), p) for p in prims]
+
+    def mat_name(self, p) -> str:
+        return self.g["materials"][p["material"]]["name"].replace(" (Instance)", "")
+
+    def skin_tris(self) -> np.ndarray:
+        return np.concatenate([t for n, t, _ in self.prims if "SKIN" in n]).reshape(-1, 3)
+
+    def image(self, tex: int) -> Image.Image:
+        src = self.g["images"][self.g["textures"][tex]["source"]]
+        return Image.open(io.BytesIO(self.views[src["bufferView"]])).convert("RGBA")
+
+
+def skin_tone(img: Image.Image, uv: np.ndarray) -> np.ndarray:
+    a = np.asarray(img).astype(float)
+    h, w = a.shape[:2]
+    px = a[np.clip((uv[:, 1] % 1) * h, 0, h - 1).astype(int), np.clip((uv[:, 0] % 1) * w, 0, w - 1).astype(int)]
+    px = px[px[:, 3] > 200][:, :3]
+    return np.median(px, 0)
+
+
+def recolour_skin(img: Image.Image, have: np.ndarray, want: np.ndarray) -> Image.Image:
+    """Pixels near the donor's skin tone take hers; everything else (tights, socks, underwear) stays."""
+    a = np.asarray(img).astype(float)
+    rgb = a[..., :3]
+    # compare chroma and brightness loosely: shaded skin is darker but the same hue
+    lum = rgb.mean(-1, keepdims=True) + 1e-3
+    chroma = rgb / lum
+    hc = have / have.mean()
+    d = np.linalg.norm(chroma - hc, axis=-1)
+    bright = (lum[..., 0] / have.mean())
+    mask = np.clip(1 - (d - 0.08) / 0.12, 0, 1) * np.clip((bright - 0.45) / 0.15, 0, 1)
+    out = rgb * (want / have)
+    a[..., :3] = np.clip(rgb * (1 - mask[..., None]) + out * mask[..., None], 0, 255)
+    return Image.fromarray(a.astype(np.uint8), "RGBA")
+
+
+def carry(points: np.ndarray, J: np.ndarray, W: np.ndarray, donor: Model, her: Model) -> np.ndarray:
+    """Linear blend skinning from the donor's rest bones onto hers (same bone names)."""
+    out = np.zeros_like(points)
+    for slot in np.unique(J):
+        name = donor.joints[slot]
+        nm = name
+        while nm not in her.bone and nm in donor.parent:
+            nm = donor.parent[nm]
+        if nm in her.bone and nm in donor.bone:
+            M = her.bone[nm] @ np.linalg.inv(donor.bone[nm])
+            if nm != name:          # a bone she lacks: ride its nearest ancestor she has
+                pass
+        else:
+            M = np.eye(4)
+        w = (W * (J == slot)).sum(1)
+        sel = w > 0
+        if sel.any():
+            ph = np.c_[points[sel], np.ones(sel.sum())]
+            out[sel] += w[sel, None] * (ph @ M.T)[:, :3]
+    return out
+
+
+def joint_map(donor: Model, her: Model) -> np.ndarray:
+    def to_her(name: str) -> int:
+        while name not in her.joints:
+            name = donor.parent[name]
+        return her.joints.index(name)
+    return np.array([to_her(n) for n in donor.joints], np.uint16)
+
+
+def push_out(P: np.ndarray, skinP: np.ndarray, skinN: np.ndarray, gap: float = GAP) -> np.ndarray:
+    """Clothing vertices inside her skin (or nearer than gap) move out along the skin's normal."""
+    tree = cKDTree(skinP)
+    d, k = tree.query(P, 6)
+    w = 1 / np.maximum(d, 1e-4) ** 2
+    w /= w.sum(1, keepdims=True)
+    at = (skinP[k] * w[..., None]).sum(1)
+    n = (skinN[k] * w[..., None]).sum(1)
+    n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-6)
+    out = ((P - at) * n).sum(1)
+    near = d[:, 0] < 0.08                       # only where skin is right under the cloth
+    move = np.where(near & (out < gap), gap - out, 0)
+    return P + n * move[:, None]
+
+
+class Builder:
+    def __init__(self):
+        self.her = Model(BASE)
+        g = self.her.g
+        self.skin_mat = next(i for i, m in enumerate(g["materials"]) if "Body_00_SKIN" in m["name"])
+        self.cloth_mat = next(i for i, m in enumerate(g["materials"]) if "Tops" in m["name"] and "CLOTH" in m["name"])
+        her_skin_tex = g["materials"][self.skin_mat]["pbrMetallicRoughness"]["baseColorTexture"]["index"]
+        sv = np.unique(self.her.skin_tris())
+        self.her_tone = skin_tone(self.her.image(her_skin_tex), self.her.UV[sv])
+        self.her_skin_v = sv
+
+    # ---- material helpers (VRM 1.0 MToon like hers, donor textures) ----
+    def add_image(self, img_bytes: bytes, name: str) -> int:
+        g = self.her.g
+        self.her.views.append(img_bytes)
+        g["bufferViews"].append({"buffer": 0, "byteOffset": 0, "byteLength": len(img_bytes)})
+        g["images"].append({"name": name, "mimeType": "image/png", "bufferView": len(g["bufferViews"]) - 1})
+        sampler = g["textures"][0].get("sampler", 0)
+        g["textures"].append({"sampler": sampler, "source": len(g["images"]) - 1})
+        return len(g["textures"]) - 1
+
+    def material(self, template: int, name: str, tex: int, normal: int | None, donor_mat: dict) -> int:
+        g = self.her.g
+        m = json.loads(json.dumps(g["materials"][template]))
+        m["name"] = name
+        m["pbrMetallicRoughness"]["baseColorTexture"]["index"] = tex
+        m["pbrMetallicRoughness"]["baseColorFactor"] = [1, 1, 1, 1]
+        mt = m["extensions"]["VRMC_materials_mtoon"]
+        mt["shadeMultiplyTexture"]["index"] = tex
+        mt["shadeColorFactor"] = [0.86, 0.84, 0.86]
+        mt.pop("matcapTexture", None)
+        mt["matcapFactor"] = [0, 0, 0]
+        m.pop("emissiveTexture", None)
+        m["emissiveFactor"] = [0, 0, 0]
+        if normal is not None:
+            m["normalTexture"] = {"index": normal, "scale": 1}
+        else:
+            m.pop("normalTexture", None)
+        m["alphaMode"] = donor_mat.get("alphaMode", "OPAQUE")
+        if m["alphaMode"] == "MASK":
+            m["alphaCutoff"] = donor_mat.get("alphaCutoff", 0.5)
+        else:
+            m.pop("alphaCutoff", None)
+        m["doubleSided"] = donor_mat.get("doubleSided", False)
+        g["materials"].append(m)
+        return len(g["materials"]) - 1
+
+    def donor_texture(self, donor: Model, tex: int, name: str, recolour=None) -> int:
+        img = donor.image(tex)
+        if recolour is not None:
+            img = recolour(img)
+        if max(img.size) > TEX:
+            img = img.resize((min(TEX, img.width), min(TEX, img.height)), Image.LANCZOS)
+        return self.add_image(png(img), name)
+
+    # ---- one outfit ----
+    def outfit(self, name: str, file: str, only: tuple[str, ...] | None = None, prefix: str = "Outfit_"):
+        her, g = self.her, self.her.g
+        donor = Model(DONORS / f"{file}.vrm")
+        jm = joint_map(donor, her)
+        pos = carry(donor.P, donor.J, donor.W, donor, her)
+        # where her skin really is: donor skin vertices that match hers by UV
+        dsv = np.unique(donor.skin_tris())
+        tree = cKDTree(her.UV[self.her_skin_v])
+        d, k = tree.query(donor.UV[dsv])
+        hit = d < 1e-4
+        src, dst = dsv[hit], self.her_skin_v[k[hit]]
+        # drop pairs that are far apart after carrying (seam duplicates matched across the body)
+        ok = np.linalg.norm(pos[src] - her.P[dst], axis=1) < 0.05
+        src, dst = src[ok], dst[ok]
+        fix = her.P[dst] - pos[src]
+        same_layout = len(src) > 0.6 * len(dsv)          # older VRoid bodies (F00) share only some of the UV layout
+        if same_layout:
+            ft = cKDTree(donor.P[src])
+            dd, kk = ft.query(donor.P, 8)
+            w = 1 / np.maximum(dd, 2e-3) ** 2
+            w /= w.sum(1, keepdims=True)
+            fade = np.clip(1 - (dd[:, 0] - 0.04) / 0.08, 0, 1)    # far from any matched skin: bones only
+            pos = pos + (fix[kk] * w[..., None]).sum(1) * fade[:, None]
+            pos[src] = her.P[dst]
+        normals = donor.N            # rest normals barely turn with these small bone moves
+
+        prims = []
+        parts = [(n, t, p) for n, t, p in donor.prims]
+        if only:
+            parts = [x for x in parts if any(o in x[0] for o in only)]
+        else:
+            parts = [x for x in parts if not any(s in x[0] for s in SKIP) and not any(s in x[0] for s in ("FACE", "EYE", "HAIR"))]
+        skin_idx = np.unique(np.concatenate([t for n, t, _ in parts if "SKIN" in n])) if any("SKIN" in n for n, _, _ in parts) else np.array([], int)
+        skinP, skinN = (pos[skin_idx], normals[skin_idx]) if len(skin_idx) else (her.P[self.her_skin_v], her.N[self.her_skin_v])
+        cloth_v = np.unique(np.concatenate([t for n, t, _ in parts if "SKIN" not in n])) if any("SKIN" not in n for n, _, _ in parts) else np.array([], int)
+        final = pos.copy()
+        if len(cloth_v):
+            final[cloth_v] = push_out(pos[cloth_v], skinP, skinN)
+        tone = None
+        for mname, tris, p in parts:
+            used, local = np.unique(tris, return_inverse=True)
+            dm = donor.g["materials"][p["material"]]
+            pbr = dm.get("pbrMetallicRoughness", {})
+            tex = pbr.get("baseColorTexture", {}).get("index")
+            if tex is None:
+                continue
+            short = mname.split("_")[-2] if "CLOTH" in mname else "Skin"
+            if "SKIN" in mname:
+                if tone is None:
+                    tone = skin_tone(donor.image(tex), donor.UV[used])
+                new_tex = self.donor_texture(donor, tex, f"{prefix}{name}_skin", lambda im: recolour_skin(im, tone, self.her_tone))
+                mat = self.material(self.skin_mat, f"{prefix}{name}_Body_SKIN", new_tex, None, dm)
+            else:
+                new_tex = self.donor_texture(donor, tex, f"{prefix}{name}_{short}")
+                ntex = dm.get("normalTexture", {}).get("index")
+                normal = self.donor_texture(donor, ntex, f"{prefix}{name}_{short}_normal") if ntex is not None else None
+                mat = self.material(self.cloth_mat, f"Wear_{name}_{short}_{len(prims)}", new_tex, normal, dm)
+            Pn = final[used].astype(np.float32)
+            Pn_file = Pn * her.flip.astype(np.float32)
+            prim = {"attributes": {
+                "POSITION": her.add_acc(Pn_file, "VEC3", 5126),
+                "NORMAL": her.add_acc((normals[used] * her.flip).astype(np.float32), "VEC3", 5126),
+                "TEXCOORD_0": her.add_acc(donor.UV[used].astype(np.float32), "VEC2", 5126),
+                "JOINTS_0": her.add_acc(jm[donor.J[used]].astype(np.uint16), "VEC4", 5123),
+                "WEIGHTS_0": her.add_acc(donor.W[used].astype(np.float32), "VEC4", 5126)},
+                "indices": her.add_acc(local.astype(np.uint32), "SCALAR", 5125), "material": mat, "mode": 4}
+            acc = g["accessors"][prim["attributes"]["POSITION"]]
+            acc["min"], acc["max"] = Pn_file.min(0).tolist(), Pn_file.max(0).tolist()
+            prims.append(prim)
+        g["meshes"].append({"name": f"Wear_{name}", "primitives": prims})
+        g["nodes"].append({"name": f"{prefix}{name}", "mesh": len(g["meshes"]) - 1, "skin": her.body_node["skin"]})
+        g["scenes"][g.get("scene", 0)]["nodes"].append(len(g["nodes"]) - 1)
+        print(f"{prefix}{name}: {len(prims)} parts, matched skin {len(src)}")
+
+    def save(self):
+        OUT.write_bytes(write_glb(self.her.g, self.her.views))
+
+
+def main():
+    names = sys.argv[1:] or list(OUTFITS)
+    b = Builder()
+    for n in names:
+        if n in OUTFITS:
+            b.outfit(n, OUTFITS[n])
+    for n, (file, part) in EXTRAS.items():
+        b.outfit(n, file, only=(part,), prefix="Extra_")
+    b.save()
+    print("wrote", OUT, round(OUT.stat().st_size / 1e6, 1), "MB")
+
+
+if __name__ == "__main__":
+    main()

@@ -409,7 +409,7 @@ def see_through(window):
 LOOK_FILE = ROOT / "data" / "avatar-look.json"
 
 
-DEFAULT_WORN = {"hair": "long", "outfit": "varsity"}
+DEFAULT_WORN = {"hair": "long", "outfit": "varsity", "extra": "none"}
 
 
 def _picked(path: Path | None = None) -> dict:

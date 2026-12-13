@@ -33,7 +33,8 @@ def test_wardrobe_pick_is_saved_and_checked(tmp_path):
     save_worn("outfit", "summer-dress", f)
     save_worn("shoes", "boots", f)                  # unknown kind: ignored
     save_worn("hair", "../evil", f)                 # not a plain name: ignored
-    assert worn({}, f) == {"hair": "smooth", "outfit": "summer-dress"}
+    save_worn("extra", "catears", f)
+    assert worn({}, f) == {"hair": "smooth", "outfit": "summer-dress", "extra": "catears"}
 
 
 def test_hair_sunk_into_the_face_is_pushed_out():

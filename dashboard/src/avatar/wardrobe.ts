@@ -10,13 +10,20 @@ import type { VRM } from "@pixiv/three-vrm";
 import type * as THREE from "three";
 import "./wardrobe.css";
 
-export type Kind = "hair" | "outfit";
-const DEFAULT: Record<Kind, string> = { hair: "long", outfit: "varsity" };
-const PREFIX: Record<Kind, string> = { hair: "Hairstyle_", outfit: "Outfit_" };
+export type Kind = "hair" | "outfit" | "extra";
+export const KINDS: Kind[] = ["hair", "outfit", "extra"];
+const DEFAULT: Record<Kind, string> = { hair: "long", outfit: "varsity", extra: "none" };
+const PREFIX: Record<Kind, string> = { hair: "Hairstyle_", outfit: "Outfit_", extra: "Extra_" };
+const HEADING: Record<Kind, string> = { hair: "Hair", outfit: "Outfits", extra: "Extras" };
 const LABEL: Record<string, string> = {
   "hair:long": "Long (anime)", "hair:smooth": "Smooth", "hair:half_up": "Half-up", "hair:bun": "Messy bun",
   "hair:bob_braid": "Bob + braid", "hair:ponytail": "High ponytail", "hair:long_ponytail": "Long ponytail",
-  "outfit:varsity": "Varsity jacket",
+  "outfit:varsity": "Her own", "outfit:snow_hoodie": "Snow hoodie", "outfit:grey_dress": "Grey dress",
+  "outfit:mint_blouse": "Mint blouse", "outfit:red_dress": "Red winter dress", "outfit:biker_jacket": "Biker jacket",
+  "outfit:cream_cargo": "Knit + cargo", "outfit:black_dress": "Black dress", "outfit:denim_tie": "Denim + white skirt",
+  "outfit:blouse_navy": "Blouse + navy dress", "outfit:autumn_trench": "Autumn trench", "outfit:white_dress": "White dress",
+  "outfit:hoodie_skirt": "Hoodie + skirt", "outfit:knit_shorts": "Knit + shorts",
+  "extra:none": "None", "extra:catears": "Cat ears",
 };
 // the clothes she was built with (outfit "varsity"): parts of her body mesh, by material
 const BUILT_IN = /^Sanae_(Jacket|Skirt)/;
@@ -26,14 +33,20 @@ const nice = (kind: Kind, name: string) =>
 
 /** What she can wear, from the model. */
 export function closet(v: VRM): Record<Kind, string[]> {
-  const out: Record<Kind, Set<string>> = { hair: new Set([DEFAULT.hair]), outfit: new Set([DEFAULT.outfit]) };
+  const out: Record<Kind, Set<string>> = { hair: new Set([DEFAULT.hair]), outfit: new Set([DEFAULT.outfit]), extra: new Set([DEFAULT.extra]) };
   v.scene.traverse((o) => {
-    for (const kind of ["hair", "outfit"] as Kind[]) {
+    for (const kind of KINDS) {
       if (o.name.startsWith(PREFIX[kind])) out[kind].add(o.name.slice(PREFIX[kind].length));
     }
   });
-  return { hair: [...out.hair], outfit: [...out.outfit] };
+  return { hair: [...out.hair], outfit: [...out.outfit], extra: [...out.extra] };
 }
+
+/** Her own body mesh (skin + the clothes she was built with): borrowed outfits bring their own skin. */
+const inBody = (o: THREE.Object3D) => {
+  for (let p: THREE.Object3D | null = o; p; p = p.parent) if (/^Body/.test(p.name)) return true;
+  return false;
+};
 
 const materialName = (o: THREE.Object3D) => {
   const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
@@ -45,12 +58,14 @@ export function wear(v: VRM, kind: Kind, name: string): string {
   const pick = closet(v)[kind].includes(name) ? name : DEFAULT[kind];
   let lift = 1;     // a fuller style carries how much her headphones grow to sit on its hair (node extras)
   if (kind === "hair") v.scene.traverse((o) => { if (o.name === PREFIX.hair + pick) lift = Number(o.userData?.phones) || 1; });
+  // outfits borrowed from other VRoid models carry their own body skin: hers hides with her clothes
+  const own = kind === "outfit" && v.meta?.metaVersion === "1";
   let grown = false;  // only the outermost "Headphones" object (its primitives' meshes may share the name)
   v.scene.traverse((o) => {
     if (kind === "hair" && o.name === "Headphones" && !grown) { o.scale.setScalar(lift); grown = true; }
     if (o.name.startsWith(PREFIX[kind])) o.visible = o.name === PREFIX[kind] + pick;
     else if (kind === "hair" && o.name.startsWith("Hair001")) o.visible = pick === DEFAULT.hair;
-    else if (kind === "outfit" && (o as THREE.Mesh).isMesh && BUILT_IN.test(materialName(o))) o.visible = pick === DEFAULT.outfit;
+    else if (kind === "outfit" && (o as THREE.Mesh).isMesh && (BUILT_IN.test(materialName(o)) || (own && inBody(o)))) o.visible = pick === DEFAULT.outfit;
   });
   return pick;
 }
@@ -87,9 +102,10 @@ export class Wardrobe {
     const have = closet(this.vrm);
     this.panel.innerHTML = `<div class="head"><span>Wardrobe</span><button class="close" aria-label="Close">×</button></div>`;
     this.panel.querySelector(".close")!.addEventListener("click", () => this.toggle(false));
-    for (const kind of ["hair", "outfit"] as Kind[]) {
+    for (const kind of KINDS) {
+      if (have[kind].length < 2) continue;             // nothing to choose
       const sec = document.createElement("section");
-      sec.innerHTML = `<h3>${kind === "hair" ? "Hair" : "Outfits"}</h3>`;
+      sec.innerHTML = `<h3>${HEADING[kind]}</h3>`;
       const grid = document.createElement("div");
       grid.className = "grid";
       for (const name of have[kind]) {
