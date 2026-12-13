@@ -23,7 +23,7 @@ import requests
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from ..config import ROOT
-from . import outfit, refine
+from . import hairstyles, outfit, refine
 from .edition import png, ramp, read_glb, write_glb
 
 BASE_URL = "https://raw.githubusercontent.com/madjin/vrm-samples/master/vroid/stable/AvatarSample_A.vrm"
@@ -522,6 +522,7 @@ def build(base: Path = BASE, out: Path = OUT) -> Path:
     acc["min"], acc["max"] = pos.min(0).tolist(), pos.max(0).tolist()
     add_headphones(gltf, views, pos)
     refine.refine(gltf, views, HAIR_BOTTOM)                    # fuller body, hair that flows (refine.py)
+    hairstyles.add_styles(gltf, views)                         # her other hairstyles (made in Blender)
 
     vrm = gltf["extensions"]["VRM"]
     for mp in vrm["materialProperties"]:

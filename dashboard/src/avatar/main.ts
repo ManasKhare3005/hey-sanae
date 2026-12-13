@@ -166,6 +166,7 @@ let hidden = false;
 let captureLabel = "";
 (window as unknown as { sanaeAvatar: unknown }).sanaeAvatar = {
   materials: () => materialKinds,
+  hair: (name?: string) => (vrm ? hairstyle(vrm, name ?? HAIR) : null),
   camera: () => ({ pos: camera.position.toArray(), fov: camera.fov, aspect: camera.aspect, top: vrm ? (vrm.humanoid.getNormalizedBoneNode("head")?.getWorldPosition(new THREE.Vector3()).y ?? 0) + 0.28 : null }),
   setHidden: (h: boolean) => { hidden = h; },
   peek: (side: string) => behaviour?.setPeek(side),
@@ -223,6 +224,7 @@ loader.load(MODEL, (gltf) => {
   sharpenTextures(v.scene);
   if (LOOK === "3d") materialKinds = makeLifelike(v.scene, renderer, scene, sun);
   restPose(v);
+  hairstyle(v, HAIR);
   hairAir = new HairAir(v);
   frameModel(v);
   scene.add(v.scene);
@@ -282,6 +284,19 @@ function restPose(v: VRM) {
 
 // ----- loop with a frame cap -----
 const clock = new THREE.Clock();
+// her hairstyle: "long" = her VRoid hair; others are meshes "Hairstyle_<name>" in the model (one shown)
+let HAIR = params.get("hair") || "long";
+function hairstyle(v: VRM, name: string) {
+  const styles = new Set<string>();
+  v.scene.traverse((o) => { if (o.name.startsWith("Hairstyle_")) styles.add(o.name.slice(10)); });
+  const pick = styles.has(name) ? name : "long";
+  v.scene.traverse((o) => {
+    if (o.name.startsWith("Hairstyle_")) o.visible = o.name === `Hairstyle_${pick}`;
+    else if (o.name === "Hair001") o.visible = pick === "long";
+  });
+  HAIR = pick;
+  return { now: pick, styles: ["long", ...styles] };
+}
 let hairAir: HairAir | null = null;
 let last = 0;
 let cap = FPS;

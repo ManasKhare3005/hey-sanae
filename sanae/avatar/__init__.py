@@ -401,6 +401,19 @@ def see_through(window):
         log.warning("avatar: couldn't make the background transparent: %s", exc)
 
 
+LOOK_FILE = ROOT / "data" / "avatar-look.json"
+
+
+def hairstyle(avatar_cfg: dict, path: Path | None = None) -> str:
+    """Her hairstyle: the last one picked (data/avatar-look.json, set by voice or the dashboard),
+    else config avatar.hair. "long" = her VRoid hair."""
+    try:
+        picked = json.loads((path or LOOK_FILE).read_text(encoding="utf-8")).get("hair")
+    except (OSError, ValueError, AttributeError):
+        picked = None
+    return str(picked or avatar_cfg.get("hair") or "long")
+
+
 def saved_position(path: Path | None = None, size: tuple[int, int] | None = None) -> tuple[int, int] | None:
     """Where she was dragged to last time, if that spot is still on a screen (monitors change).
     With the window's `size` now: shifted so she stays where she was if the window grew or shrank
@@ -664,6 +677,7 @@ def main(argv: list[str] | None = None):
     query = (f"?v={int(PAGE.stat().st_mtime)}&fps={args.fps}&asleep_fps={args.asleep_fps}&busy_fps={args.busy_fps}"
              + (f"&frame={args.frame}" if not live2d else "")   # vrm framing; live2d takes a number (default 0.37)
              + f"&tex={args.tex}&scale={args.scale:g}&lipsync_ms={a.get('lip_sync_delay_ms', 80)}"
+             + f"&hair={quote(str(hairstyle(a)), safe='')}"
              f"&ws={quote(ws, safe='')}&standalone={int(args.standalone)}"
              + ("&debug=1" if args.debug else "") + ("&snapshot=1" if args.snapshot else "")
              # encoded: a "/" in the query would confuse pywebview's file server

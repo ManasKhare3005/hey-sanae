@@ -195,6 +195,7 @@ avatar:
   close_asleep_after_s: 8
   seasonal: true           # holiday hats and seasonal hair clips, a bun late at night, sleepy eyes after midnight
   look: 3d                 # her own screen: 3d = lit like a real figure (soft shading, highlights, shadows); toon = the flat anime look
+  hair: smooth             # her hairstyle: smooth = sculpted smooth hair; long = her VRoid hair (more come as they're made; switch by voice)
   screen: auto             # her own screen: auto = a small second display (the 7" touch screen) she fills; off = always the corner; or an EDID code like GRA544B
 
 hotkey:
