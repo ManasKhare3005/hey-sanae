@@ -43,7 +43,11 @@ const materialName = (o: THREE.Object3D) => {
 /** Show one style of a kind, hide the rest. Unknown names fall back to the default. Returns the one worn. */
 export function wear(v: VRM, kind: Kind, name: string): string {
   const pick = closet(v)[kind].includes(name) ? name : DEFAULT[kind];
+  let lift = 1;     // a fuller style carries how much her headphones grow to sit on its hair (node extras)
+  if (kind === "hair") v.scene.traverse((o) => { if (o.name === PREFIX.hair + pick) lift = Number(o.userData?.phones) || 1; });
+  let grown = false;  // only the outermost "Headphones" object (its primitives' meshes may share the name)
   v.scene.traverse((o) => {
+    if (kind === "hair" && o.name === "Headphones" && !grown) { o.scale.setScalar(lift); grown = true; }
     if (o.name.startsWith(PREFIX[kind])) o.visible = o.name === PREFIX[kind] + pick;
     else if (kind === "hair" && o.name === "Hair001") o.visible = pick === DEFAULT.hair;
     else if (kind === "outfit" && (o as THREE.Mesh).isMesh && BUILT_IN.test(materialName(o))) o.visible = pick === DEFAULT.outfit;

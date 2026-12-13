@@ -44,3 +44,12 @@ def test_hair_sunk_into_the_face_is_pushed_out():
     out = hairstyles.clear_face(P, tri, Q, N, gap=0.003)
     assert (out[:, 2] <= -0.003 + 1e-9).all()
     assert np.isclose(out[2, 2], -0.05)              # away from her face: untouched
+
+
+def test_phones_lift_reads_the_measured_scale(tmp_path, monkeypatch):
+    monkeypatch.setattr(hairstyles, "FOLDER", tmp_path)
+    (tmp_path / "bun.json").write_text('{"phones": 1.12}')
+    (tmp_path / "bad.json").write_text("not json")
+    assert hairstyles.phones_lift("bun") == 1.12
+    assert hairstyles.phones_lift("bad") == 1.0
+    assert hairstyles.phones_lift("missing") == 1.0

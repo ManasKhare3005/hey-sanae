@@ -167,6 +167,14 @@ def saved_styles() -> list[str]:
     return sorted(p.stem for p in FOLDER.glob("*.glb"))
 
 
+def phones_lift(name: str) -> float:
+    """How much her headphones grow with this style (hair_styles.py measures it: full hair hid the band)."""
+    try:
+        return float(json.loads((FOLDER / f"{name}.json").read_text()).get("phones", 1.0))
+    except (OSError, ValueError, AttributeError):
+        return 1.0
+
+
 def add_styles(gltf: dict, views: list[bytes], names: list[str] | None = None) -> list[str]:
     """Put the saved styles into her model (once: a marker in the file stops repeats)."""
     extras = gltf.setdefault("asset", {}).setdefault("extras", {})
@@ -193,7 +201,11 @@ def add_styles(gltf: dict, views: list[bytes], names: list[str] | None = None) -
         acc = gltf["accessors"][prim["attributes"]["POSITION"]]
         acc["min"], acc["max"] = P.min(0).tolist(), P.max(0).tolist()
         gltf["meshes"].append({"name": f"Hairstyle_{name}", "primitives": [prim]})
-        nodes.append({"name": f"Hairstyle_{name}", "mesh": len(gltf["meshes"]) - 1, "skin": skin_i})
+        node = {"name": f"Hairstyle_{name}", "mesh": len(gltf["meshes"]) - 1, "skin": skin_i}
+        lift = phones_lift(name)
+        if lift != 1.0:
+            node["extras"] = {"phones": lift}       # the page grows her headphones onto this style's hair
+        nodes.append(node)
         gltf["scenes"][gltf.get("scene", 0)]["nodes"].append(len(nodes) - 1)
         added.append(name)
     extras[MARK] = added

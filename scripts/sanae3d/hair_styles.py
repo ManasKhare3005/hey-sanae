@@ -11,6 +11,7 @@ Saved as <out dir>/<style>.glb in the model's world (hairstyles.py turns them ro
 her VRM). --render: Cycles previews (front / back) per style.
 """
 import argparse
+import json
 import math
 import random
 import sys
@@ -71,6 +72,7 @@ class Head:
         self.F = f.normalized()
         self.L = self.U.cross(self.F).normalized()        # her left or right: only used symmetrically
         self.top = top
+        self.volume = 1.0       # how much the hair stands off her scalp (per style)
         print(f"head C {tuple(round(x, 3) for x in self.C)} top {top:.3f} F {tuple(round(x, 2) for x in self.F)}", flush=True)
 
     def dir(self, az, el):
@@ -87,9 +89,17 @@ class Head:
         back = max(0.0, -d.dot(self.F))
         return 0.088 + 0.008 * back + 0.004 * max(0.0, d.dot(self.U))
 
-    def at(self, az, el, off=0.004):
+    def vol(self, d):
+        """How far the hair stands off her scalp here: full on top, thin at the hairline (real hair has
+        volume; skin-tight locks looked painted on)."""
+        az = math.degrees(math.atan2(d.dot(self.L), d.dot(self.F)))
+        el = math.degrees(math.asin(max(-1.0, min(1.0, d.dot(self.U)))))
+        t = max(0.0, min(1.0, (el - self.hairline(az)) / 40))
+        return self.volume * (0.003 + 0.019 * t ** 0.6)
+
+    def at(self, az, el, off=0.004, v=1.0):
         d = self.dir(az, el)
-        return self.C + d * (self.radius(d) + off)
+        return self.C + d * (self.radius(d) + self.vol(d) * v + off)
 
     def hairline(self, az):
         """Elevation of her hairline: high at the forehead, above the ears at the sides, low at the nape."""
@@ -116,7 +126,7 @@ def over(head, a0, e0, a1, e1, off0=0.004, off1=0.008, n=12):
     for i in range(n):
         t = i / (n - 1)
         d = d0.slerp(d1, t) if d0.angle(d1) > 1e-4 else d0
-        r = head.radius(d) + off0 + (off1 - off0) * t
+        r = head.radius(d) + head.vol(d) + off0 + (off1 - off0) * t
         pts.append(head.C + d * r)
     return pts
 
@@ -143,7 +153,7 @@ def fall(head, pts, length, n=18, out=0.0, lift=0.0, curl=0.0, sway=None, rng=No
     return pts
 
 
-def lock(path, width, thick=0.35, tip=0.04, bulge=0.25, rng=None, flick=0.0, head=None):
+def lock(path, width, thick=0.35, tip=0.04, bulge=0.25, rng=None, flick=0.0, head=None, root=0.0):
     """A tapered lock along a path: (points, widths, thickness ratio). Flick bends the tip outward."""
     if flick and head:
         n = len(path)
@@ -157,6 +167,8 @@ def lock(path, width, thick=0.35, tip=0.04, bulge=0.25, rng=None, flick=0.0, hea
     for i in range(n):
         t = i / (n - 1)
         f = (1 - t ** 1.7) * (1 - bulge + bulge * math.sin(math.pi * min(1.0, t * 1.5)))
+        if root and t < root:       # roots lie flat and narrow at the hairline (no rolled band)
+            f *= 0.35 + 0.65 * math.sin(0.5 * math.pi * t / root)
         ws.append(width * max(tip, f))
     return path, ws, thick
 
@@ -229,7 +241,7 @@ def cap(head, skip=None, off=0.0035, n_az=72, n_el=22):
         e0 = head.hairline(az) - 2
         for j in range(n_el):
             el = e0 + (89.5 - e0) * j / (n_el - 1)
-            verts.append(head.at(az, el, off))
+            verts.append(head.at(az, el, off, v=0.7))
             uvs.append((i / n_az, j / n_el))
     for i in range(n_az):
         for j in range(n_el - 1):
@@ -294,12 +306,13 @@ def gathered(head, rng, to, azs, width=0.028, layer=0.0):
     res = []
     for az in azs:
         e0 = head.hairline(az) + rng.uniform(0, 4)
-        path = over(head, az, e0, to[0] + rng.uniform(-5, 5), to[1] + rng.uniform(-4, 4), 0.006 + layer, 0.016 + layer, 16)
+        path = over(head, az + rng.uniform(-3, 3), e0, to[0] + rng.uniform(-9, 9), to[1] + rng.uniform(-6, 6),
+                    0.006 + layer, 0.016 + layer, 16)
         # a soft rise in the middle (hair pulled back has volume, it isn't painted on)
         for i, p in enumerate(path):
             s = math.sin(math.pi * i / (len(path) - 1))
             path[i] = p + (p - head.C).normalized() * (0.006 * s)
-        res.append(lock(path, width * rng.uniform(0.85, 1.2), 0.3, tip=0.3, bulge=0.1, rng=rng))
+        res.append(lock(path, width * rng.uniform(0.7, 1.3), 0.32, tip=0.3, bulge=0.2, rng=rng, root=0.35))
     return res
 
 
@@ -344,9 +357,9 @@ def bun(head, rng, at, R=0.035, count=12, width=0.03):
     return res, G, A
 
 
-def braid(head, rng, at, length, width=0.016, twists=5.5):
+def braid(head, rng, at, length, width=0.016, twists=5.5, off=0.012):
     """A three-strand braid hanging from `at`, ending in a small tuft."""
-    S = head.at(*at, off=0.012)
+    S = head.at(*at, off=off)
     pts = fall(head, [S + head.U * 0.01, S], length, n=40, out=0.05, rng=rng, ease=0.5)
     res = []
     for s in range(3):
@@ -379,74 +392,162 @@ def sides(clear, step):
 # ----- the styles (after the pictures in hair/) -----
 
 def half_up(head, rng):
-    """hair_1: long messy hair down, the top section pulled into a small spiky knot at the back."""
-    locks = falling(head, rng, sides(48, 11), end_z=head.C.z - 0.33, width=0.034, out=0.06)
-    locks += falling(head, rng, [-40, -30, 30, 40], end_z=head.C.z - 0.26, crown_el=55, under=-5, width=0.026, out=0.12)
-    locks += gathered(head, rng, (180, 42), range(-60, 61, 12), width=0.026, layer=0.004)
-    knot, G, A = tail(head, rng, (180, 42), 9, 0.07, lift=1.6, width=0.022, out=0.3, flick=0.015, ease=0.08)
+    """hair_1: long full messy hair down, the top section pulled into a small spiky knot at the back."""
+    head.volume = 1.1
+    locks = falling(head, rng, sides(50, 7), end_z=head.C.z - 0.30, width=0.046, out=0.12)
+    locks += falling(head, rng, [a + 3.5 for a in sides(46, 11)], end_z=head.C.z - 0.24, width=0.042,
+                     out=0.14, layer=0.007, flick=0.01)
+    for side in (-1, 1):            # face-framing pieces from the part
+        for az, end in ((50, 0.20), (58, 0.26)):
+            path = over(head, side * 8, 70, side * az, -4, 0.008, 0.014, 14)
+            path = fall(head, path, end, n=20, out=0.14, rng=rng, sway=Vector((0, 0, 0)))
+            locks.append(lock(path, 0.036, 0.3, rng=rng, flick=0.012, head=head))
+    locks += gathered(head, rng, (180, 46), range(-75, 76, 10), width=0.036, layer=0.011)
+    knot, G, A = tail(head, rng, (180, 46), 16, 0.085, lift=2.2, spread=0.03, width=0.03, out=0.35,
+                      flick=0.02, ease=0.07)
     locks += knot
-    # a centre part: locks from the part sweep out to frame her face (never across it)
-    locks += [lock(over(head, a * 0.3, 72, a * 3.2, -8, 0.008, 0.013, 16), 0.022, 0.4, rng=rng, flick=0.008, head=head)
-              for a in (-15, -11, 11, 15)]
-    return locks, [torus(G + A * 0.004, A, 0.011, 0.004)]
+    return locks, [torus(G + A * 0.004, A, 0.016, 0.005)]
 
 
 def bun_style(head, rng):
-    """hair_2: messy bun on top, hair pulled up, long tendrils by her face."""
-    to = (180, 72)
-    locks = gathered(head, rng, to, range(0, 360, 10), width=0.03)
-    locks += gathered(head, rng, to, range(5, 360, 20), width=0.026, layer=0.004)
-    b, G, A = bun(head, rng, to, R=0.034, count=13)
+    """hair_2: big messy bun on top, hair pulled up, long tendrils by her face."""
+    head.volume = 0.65
+    to = (180, 70)
+    locks = gathered(head, rng, to, range(0, 360, 8), width=0.04)
+    locks += gathered(head, rng, to, range(4, 360, 16), width=0.034, layer=0.006)
+    b, G, A = bun(head, rng, to, R=0.05, count=20, width=0.042)
     locks += b
+    spikes, _, _ = tail(head, rng, (180, 74), 7, 0.05, lift=2.5, spread=0.03, width=0.026, out=0.4, flick=0.02,
+                        ease=0.05)
+    locks += spikes
     for side in (-1, 1):
-        for az, end in ((62, 0.24), (78, 0.3), (95, 0.2)):
-            path = over(head, side * (az - 10), 30, side * az, -5, 0.008, 0.012, 10)
-            path = fall(head, path, end, n=22, out=0.05, rng=rng, sway=Vector((side * 0.05, 0, 0)))
-            locks.append(lock(path, 0.016, 0.4, rng=rng, flick=0.01, head=head))
-    locks += fringe(head, rng, count=6, span=(-35, 30), part=-10, down=8, width=0.02, sweep=14)
+        for az, end in ((60, 0.24), (74, 0.30), (90, 0.22)):
+            path = over(head, side * (az - 12), 34, side * az, -5, 0.008, 0.013, 10)
+            path = fall(head, path, end, n=22, out=0.06, rng=rng, sway=Vector((side * 0.05, 0, 0)))
+            locks.append(lock(path, 0.024, 0.35, rng=rng, flick=0.012, head=head))
+    locks += fringe(head, rng, count=7, span=(-38, 32), part=-10, down=8, width=0.028, sweep=14)
     return locks, []
 
 
 def bob_braid(head, rng):
-    """hair_3: chin-length bob, ends turned under, heavy side fringe, a small braid at the back."""
-    locks = falling(head, rng, sides(50, 10), end_z=head.C.z - 0.135, width=0.04, out=0.18, curl=0.35,
+    """hair_3: full chin-length bob, ends turned under, heavy side fringe, a small braid at the back."""
+    head.volume = 1.3
+    locks = falling(head, rng, sides(38, 7), end_z=head.C.z - 0.135, width=0.052, out=0.22, curl=0.4,
                     flick=0.0, jitter=0.5)
-    locks += falling(head, rng, sides(60, 20), end_z=head.C.z - 0.115, width=0.036, out=0.2, curl=0.3,
-                     flick=0.0, jitter=0.5, layer=0.004)
-    locks += fringe(head, rng, count=11, span=(-55, 50), part=25, down=-6, width=0.026, sweep=22, flick=0.002)
-    locks += braid(head, rng, (150, -25), 0.13)
+    locks += falling(head, rng, [a + 3.5 for a in sides(44, 12)], end_z=head.C.z - 0.115, width=0.046,
+                     out=0.25, curl=0.35, flick=0.0, jitter=0.5, layer=0.007)
+    locks += fringe(head, rng, count=14, span=(-60, 52), part=25, down=-3, width=0.036, sweep=22, flick=0.003)
+    locks += braid(head, rng, (155, -12), 0.21, width=0.022, twists=7, off=0.05)    # on top of the bob, hanging below it
     return locks, []
 
 
 def ponytail(head, rng):
-    """hair_4: high ponytail, short spiky layers at the sides, heavy spiky fringe."""
-    to = (180, 50)
-    locks = gathered(head, rng, to, range(60, 301, 12), width=0.03)
-    locks += falling(head, rng, list(range(-100, -45, 9)) + list(range(50, 101, 9)), end_z=head.C.z - 0.11,
-                     crown_el=60, under=-5, width=0.03, out=0.15, flick=0.012)
-    locks += fringe(head, rng, count=12, span=(-55, 55), part=0, down=-4, width=0.026, sweep=10, flick=0.01)
-    t, G, A = tail(head, rng, to, 14, 0.2, lift=1.4, width=0.032, out=0.25, flick=0.02)
-    return locks + t, [torus(G + A * 0.004, A, 0.014, 0.005)]
+    """hair_4: high full ponytail, short spiky layers at the sides, heavy spiky fringe."""
+    head.volume = 0.85
+    to = (180, 52)
+    locks = gathered(head, rng, to, range(55, 306, 8), width=0.038)
+    locks += gathered(head, rng, to, range(59, 302, 16), width=0.032, layer=0.006)
+    locks += falling(head, rng, list(range(-112, -40, 7)) + list(range(42, 113, 7)), end_z=head.C.z - 0.12,
+                     crown_el=62, under=-5, width=0.04, out=0.2, flick=0.016)
+    locks += fringe(head, rng, count=15, span=(-60, 60), part=0, down=-2, width=0.034, sweep=12, flick=0.012)
+    t, G, A = tail(head, rng, to, 30, 0.25, lift=1.5, spread=0.055, width=0.04, out=0.35, flick=0.025, ease=0.22)
+    return locks + t, [torus(G + A * 0.004, A, 0.02, 0.006)]
 
 
 def long_ponytail(head, rng):
-    """hair_5: long messy high ponytail with loose long strands by her face."""
-    to = (180, 40)
-    locks = gathered(head, rng, to, range(0, 360, 11), width=0.028)
-    locks += gathered(head, rng, to, range(6, 360, 24), width=0.024, layer=0.004)
-    t, G, A = tail(head, rng, to, 16, 0.36, lift=1.0, width=0.03, out=0.12, flick=0.015, wave=0.12)
+    """hair_5: long full messy high ponytail with loose long strands by her face."""
+    head.volume = 0.75
+    to = (180, 42)
+    locks = gathered(head, rng, to, range(0, 360, 8), width=0.036)
+    locks += gathered(head, rng, to, range(4, 360, 16), width=0.03, layer=0.006)
+    t, G, A = tail(head, rng, to, 30, 0.42, lift=0.8, spread=0.045, width=0.038, out=0.16, flick=0.02, wave=0.15,
+                   ease=0.32)
     locks += t
     for side in (-1, 1):
-        for az, end in ((55, 0.26), (70, 0.32)):
-            path = over(head, side * (az - 25), 50, side * az, 0, 0.008, 0.012, 12)
-            path = fall(head, path, end, n=26, out=0.05, rng=rng, sway=Vector((side * 0.06, 0.03, 0)))
-            locks.append(lock(path, 0.018, 0.4, rng=rng, flick=0.012, head=head))
-    locks += fringe(head, rng, count=5, span=(-30, 25), part=-5, down=4, width=0.018, sweep=12, flick=0.01)
-    return locks, [torus(G + A * 0.004, A, 0.012, 0.0045)]
+        for az, end in ((52, 0.26), (66, 0.34)):
+            path = over(head, side * (az - 25), 50, side * az, 0, 0.008, 0.013, 12)
+            path = fall(head, path, end, n=26, out=0.06, rng=rng, sway=Vector((side * 0.06, 0.03, 0)))
+            locks.append(lock(path, 0.024, 0.35, rng=rng, flick=0.014, head=head))
+    locks += fringe(head, rng, count=6, span=(-32, 26), part=-5, down=4, width=0.026, sweep=12, flick=0.01)
+    return locks, [torus(G + A * 0.004, A, 0.018, 0.006)]
 
 
 BUILDERS = {"half_up": half_up, "bun": bun_style, "bob_braid": bob_braid, "ponytail": ponytail,
             "long_ponytail": long_ponytail}
+
+
+def phones_lift(style, pv, H, head, gap=0.003, most=1.2):
+    """How much her headphones grow (about her head bone) so the band rides on top of this style's hair
+    instead of inside it: full hair in front of a buried band hid it from the front."""
+    tree = bvh_of(style)
+    need = 1.0
+    for p in pv:
+        if p.z < head.C.z + 0.03:                 # the band (and the cat ears on it), not the cups
+            continue
+        d = (p - H).normalized()
+        far, start = None, H
+        while True:                               # the outermost hair along the line
+            hit = tree.ray_cast(start, d, 0.4)
+            if hit[0] is None:
+                break
+            far, start = hit[0], hit[0] + d * 1e-4
+        if far is not None:
+            need = max(need, ((far - H).length + gap) / (p - H).length)
+    return min(need, most)
+
+
+def under_phones(ob, phones, centre, depth=0.004, rounds=8):
+    """Her headphones sit ON her hair: wherever the line from her head centre to a hair point passes
+    through them, the point is pulled in under them (a full style otherwise swallowed the band; only the
+    cat ears poked out). The pull is spread along each lock so it bends under the band instead of
+    getting a step."""
+    if phones is None:
+        return 0
+    me = ob.data
+    vs = me.vertices
+    pull = [0.0] * len(vs)
+    for i, v in enumerate(vs):
+        d = v.co - centre
+        dist = d.length
+        hit = phones.ray_cast(centre, d.normalized(), dist)
+        if hit[0] is not None:
+            pull[i] = dist - ((hit[0] - centre).length - depth)
+    nbr = [[] for _ in vs]
+    for e in me.edges:
+        a, b = e.vertices
+        nbr[a].append(b)
+        nbr[b].append(a)
+    for _ in range(rounds):         # spread (keeping every full pull) so locks bend smoothly into the dent
+        pull = [max(p, 0.7 * max((pull[j] for j in nbr[i]), default=0.0)) for i, p in enumerate(pull)]
+    moved = 0
+    for v, p in zip(vs, pull):
+        if p > 1e-5:
+            d = v.co - centre
+            v.co = centre + d.normalized() * max(0.02, d.length - p)
+            moved += 1
+    me.update()
+    return moved
+
+
+def soft_normals(ob, head, keep=0.4):
+    """Game-hair trick: bend every lock's normals toward a smooth shape round her head (a sphere on top,
+    a vertical capsule for hanging hair), so light falls over the hair as one soft mass (like the smooth
+    style) instead of breaking into dark tubes; `keep` of each lock's own normal leaves the grooves."""
+    me = ob.data
+    mw = ob.matrix_world
+    out = []
+    for v in me.vertices:
+        p = mw @ v.co
+        axis = head.C.copy()
+        axis.z = min(head.C.z, max(head.C.z - 0.5, p.z))      # nearest point on the line down from her head
+        proxy = (p - axis)
+        proxy = proxy.normalized() if proxy.length > 1e-6 else head.U
+        n = (mw.to_3x3() @ v.normal).normalized()
+        if n.dot(proxy) < 0:                                   # the inner side of a lock keeps facing in
+            out.append(tuple(n))
+            continue
+        out.append(tuple((n * keep + proxy * (1 - keep)).normalized()))
+    me.normals_split_custom_set_from_vertices(out)
 
 
 def main():
@@ -460,8 +561,17 @@ def main():
     bpy.context.view_layer.update()
     face = next(o for o in meshes if o.name.lower().startswith("face"))
     body = next(o for o in meshes if o.name.lower().startswith("body"))
-    hair_objs = [o for o in meshes if "hair" in o.name.lower() or "phone" in o.name.lower()]
+    hair_objs = [o for o in meshes if "hair" in o.name.lower()]          # her headphones stay in the previews
     head = Head(face, body, [m.name if m else "" for m in face.data.materials])
+    phone = next((o for o in meshes if "phone" in o.name.lower()), None)
+    pv, pf, H = [], [], None
+    if phone:       # parented to her head bone: work in world space like the hair
+        dg = bpy.context.evaluated_depsgraph_get()
+        ev = phone.evaluated_get(dg)
+        me = ev.to_mesh()
+        mw = phone.matrix_world
+        pv, pf, H = [mw @ v.co for v in me.vertices], [tuple(p.vertices) for p in me.polygons], mw.translation.copy()
+        ev.to_mesh_clear()
     mat = bpy.data.materials.new("Sanae_StyleHair")
     mat.use_nodes = True
     bsdf = mat.node_tree.nodes["Principled BSDF"]
@@ -485,6 +595,12 @@ def main():
         bpy.ops.object.join()
         style = bpy.context.view_layer.objects.active
         style.name = f"Style_{name}"
+        lift = phones_lift(style, pv, H, head) if phone else 1.0
+        phones = BVHTree.FromPolygons([H + (p - H) * lift for p in pv], pf) if phone else None
+        (out / f"{name}.json").write_text(json.dumps({"phones": round(lift, 4)}))
+        print(name, "headphones lifted", round(lift, 3), "pressed under them", under_phones(style, phones, head.C),
+              flush=True)
+        soft_normals(style, head)
         print(name, "locks", len(locks), "faces", len(style.data.polygons), flush=True)
         for o in bpy.context.selected_objects:
             o.select_set(False)
@@ -492,6 +608,8 @@ def main():
         bpy.ops.export_scene.gltf(filepath=str(out / f"{name}.glb"), use_selection=True, export_format="GLB",
                                   export_skins=False, export_morph=False, export_animations=False, export_yup=True)
         if a.render:
+            if phone:
+                phone.scale = (lift, lift, lift)
             preview(head, style, Path(a.render).resolve(), name)
         style.hide_render = True
 
