@@ -632,6 +632,15 @@ def create_app(rt: Runtime) -> FastAPI:
         rt.bus.publish("control", {"action": action})
         return {"ok": True, "paused": c.paused.is_set()}
 
+    @app.post("/api/avatar/hold")
+    def avatar_hold(seconds: float = 0):
+        """Her own screen: she's walking over to you before she answers, so her voice waits (at most 8 s;
+        0 = she's there, go ahead)."""
+        from .tts import HOLD
+
+        HOLD.set(seconds)
+        return {"ok": True}
+
     @app.get("/api/today")
     def today():
         from .digest import gather

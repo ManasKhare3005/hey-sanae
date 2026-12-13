@@ -1,0 +1,2 @@
+Animations retargeted from Quaternius' Universal Animation Library 1 and 2
+(https://quaternius.com), CC0 1.0 Public Domain Dedication.

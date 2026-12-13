@@ -33,11 +33,15 @@ import { connect } from "./link";
 import { nameMorphs } from "./face";
 import { Bubble } from "../live2d/bubble";
 import { Season } from "./season";
-import { Room, type RoomSpec } from "./room";
+import { Room, sunElevation, type RoomSpec } from "./room";
 import { Plates } from "./plates";
+import { Mind, type Weather } from "./mind";
+import { Blanket } from "./blanket";
 import { makeLifelike } from "./lifelike";
 import { HairAir } from "./hair";
 import { closet, wear, Wardrobe, type Kind } from "./wardrobe";
+import { Motion } from "./motion";
+import { RoomView, Roamer, type Place } from "./roam";
 
 const params = new URLSearchParams(location.search);
 const LOOK = params.get("look") ?? "toon";           // "3d": lit like a real figure (lifelike.ts)
@@ -97,6 +101,7 @@ camera.lookAt(0, 1.18, 0);
 
 /** Point the camera at the model: from the top of the head down to the waist ("upper") or most of it. */
 function frameModel(v: VRM) {
+  if (roomView) return;                         // her walk-around room has its own fixed camera
   v.scene.updateMatrixWorld(true);
   const head = v.humanoid.getNormalizedBoneNode("head")?.getWorldPosition(new THREE.Vector3());
   const top = (head?.y ?? 1.45) + 0.28;                           // head bone sits at the base of the skull
@@ -116,16 +121,53 @@ sun.position.set(0.6, 1.8, 2.2);
 scene.add(sun);
 
 window.addEventListener("resize", () => {
-  camera.aspect = window.innerWidth / viewH();
-  camera.updateProjectionMatrix();
+  if (!roomView) {                              // (the walk-around room's camera is its render's)
+    camera.aspect = window.innerWidth / viewH();
+    camera.updateProjectionMatrix();
+  }
   renderer.setSize(window.innerWidth, viewH());
   renderer.domElement.style.height = `${viewH()}px`;
-  if (vrm && TOWARD) frameModel(vrm);           // her place depends on the screen's shape
+  if (vrm && TOWARD && !roomView) frameModel(vrm);   // her place depends on the screen's shape
 });
 
 // ----- the model -----
 let vrm: VRM | null = null;
 let behaviour: Behaviour | null = null;
+let motion: Motion | null = null;
+// her room as a place to walk around in (roam.ts): set up when both the room and her model are loaded
+let roomView: RoomView | null = null;
+let roamer: Roamer | null = null;
+let mind: Mind | null = null;
+let talkForce: boolean | null = null;          // checks: pretend she's being talked to
+let weatherNow: Weather = null;
+let roomLat = 33.4255, roomLon = -111.94;
+const ROAM = params.get("roam");               // "1": load room3d without the window's api (checks)
+function startRoaming() {
+  if (!roomView || !vrm || !motion || roamer) return;
+  scene.remove(vrm.scene);
+  roamer = new Roamer(vrm, motion, roomView.meta);
+  scene.add(roamer.body);
+  sun.target = roamer.body;                     // her shadow follows her
+  const sc = sun.shadow.camera;
+  sc.left = -1.1; sc.right = 1.1; sc.top = 1.3; sc.bottom = -1.3; sc.near = 0.1; sc.far = 12;
+  sc.updateProjectionMatrix();
+  roamer.ready().then(() => motion?.play("idle", { fade: 0.6 }));
+  if (ROAM === "1" && params.get("mind") !== "1") return;      // checks drive her by hand
+  const r = roamer, v = vrm, m = motion, b = behaviour!;
+  const refresh = () => api()?.weather?.().then((w) => { weatherNow = w; }).catch(() => {});
+  refresh();
+  setInterval(refresh, 30 * 60_000);
+  mind = new Mind({
+    roamer: r, motion: m, behaviour: b, blanket: new Blanket(scene), camera,
+    now: () => FAKE_DATE ?? new Date(),
+    sunElevation: (d) => sunElevation(d, roomLat, roomLon),
+    weather: () => weatherNow,
+    hold: (s) => api()?.hold?.(s),
+    dailyOutfit: async () => (await api()?.daily_outfit?.(closet(v).outfit)) ?? "",
+    wearing: () => WORN.outfit,
+    dress: (name) => { WORN.outfit = wear(v, "outfit", name); },
+  });
+}
 let season: Season | null = null;
 function updateSeason() {
   const look = season?.update() ?? null;
@@ -139,7 +181,8 @@ type Api = {
   listen?: () => void; open_app?: () => void; reset_position?: () => void;
   busy?: (b: boolean) => void; hide?: () => void; show?: () => void; activity?: (b: boolean) => void;
   report?: (x: unknown) => void; shape?: (cols: number, rows: number, runs: number[][]) => void; snapshot?: (x: string, mode?: string) => void; toggle?: () => void; close?: () => void;
-  wear?: (kind: string, name: string) => void };
+  wear?: (kind: string, name: string) => void;
+  hold?: (seconds: number) => void; daily_outfit?: (available: string[]) => Promise<string>; weather?: () => Promise<Weather> };
 const api = (): Api | undefined => (window as unknown as { pywebview?: { api?: Api } }).pywebview?.api;
 
 const link = connect(WS, LIPSYNC_MS, {
@@ -169,6 +212,24 @@ let captureLabel = "";
 (window as unknown as { sanaeAvatar: unknown }).sanaeAvatar = {
   materials: () => materialKinds,
   wear: (kind: Kind, name: string) => (vrm ? (WORN[kind] = wear(vrm, kind, name)) : null),
+  // checks: play one of her body animations (anims/<name>.json), or stop
+  play: async (name: string, opts = {}) => (motion && (await motion.load(name)) ? motion.play(name, opts) : false),
+  stopMotion: () => motion?.stop(),
+  mind: () => mind && { act: mind.act, sleeping: mind.sleeping, energy: mind.energy, blanket: mind["d"].blanket.spread },
+  talkTo: (on: boolean | null) => { talkForce = on; },
+  // checks: her room. ("go", "window") / ("sit") / ("lie") / ("lean") / ("up") / ("face", yaw) / ("at", x, z, yaw)
+  roam: (what: string, a?: string | number, b?: number, c?: number) => {
+    if (!roamer) return null;
+    if (what === "go") roamer.goTo(a as Place);
+    else if (what === "sit") roamer.sit();
+    else if (what === "lie") roamer.lieDown();
+    else if (what === "lean") roamer.leanAtWindow();
+    else if (what === "up") roamer.getUp(() => motion?.play("idle"));
+    else if (what === "face") roamer.turnTo(Number(a));
+    else if (what === "at") { roamer.pos = { x: Number(a), z: Number(b) }; roamer.yaw = Number(c ?? 0); }
+    return { state: roamer.state, place: roamer.place, pos: roamer.pos, yaw: roamer.yaw };
+  },
+  motion: () => (motion ? { name: motion.name, time: motion.time, done: motion.done, hipsHeight: motion.hipsHeight } : null),
   closet: () => (vrm ? closet(vrm) : null),
   wardrobe: (open = true) => wardrobe?.toggle(open),
   camera: () => ({ pos: camera.position.toArray(), fov: camera.fov, aspect: camera.aspect, top: vrm ? (vrm.humanoid.getNormalizedBoneNode("head")?.getWorldPosition(new THREE.Vector3()).y ?? 0) + 0.28 : null }),
@@ -246,6 +307,8 @@ loader.load(MODEL, (gltf) => {
   scene.add(v.scene);
   vrm = v;
   behaviour = new Behaviour(v, camera, scene);
+  motion = new Motion(v);
+  startRoaming();
   season = new Season(v, SEASON, FAKE_DATE);
   updateSeason();
   loadMs = performance.now() - loadStart;
@@ -350,6 +413,12 @@ function frame(now: number) {
   if (active !== wasActive) { wasActive = active; api()?.activity?.(active); }
   if (vrm && behaviour) {
     behaviour.update(modeOf(link), link, dt);
+    if (mind) {
+      mind.setTalking(talkForce ?? (mode === "listening" || mode === "thinking" || mode === "speaking" || micLive));
+      mind.update(dt, !!link.asleep);                         // what she feels like doing (her own screen)
+    }
+    roamer?.update(dt);                                         // where she is in her room, what her body does
+    motion?.update(dt);                                         // walking, sitting...: over Behaviour's pose
     // expressions, look-at, spring bones (hair). Soft hair springs overshoot on long steps (a slow frame,
     // a busy GPU), so long frames are split into ~60 Hz steps
     hairAir?.update(clock.elapsedTime);
@@ -361,6 +430,7 @@ function frame(now: number) {
     }
     behaviour.face.apply();                                     // after vrm.update: brows, eyes, mouth corners
   }
+  if (roomView && roamer) { roomView.follow(roamer.head); roomView.update(dt); }
   renderer.render(scene, camera);
   if (vrm && behaviour && switches.shape && !STAGE) {         // her own screen: the whole window is hers
     if (behaviour.armSpeed > ARMS_FAST) {        // arms on the move: the whole window, so nothing is clipped
@@ -398,12 +468,23 @@ if (STAGE) {
     room = next;
     scene.add(room.group);
   };
+  const loadRoom3d = async (lat: number, lon: number) => {
+    roomLat = lat; roomLon = lon;
+    roomView = await RoomView.load("room3d", camera, scene, lat, lon);
+    if (!roomView) return false;
+    const tick = () => roomView?.tick(FAKE_DATE ?? new Date(), { ambient, key: sun });
+    tick();
+    setInterval(tick, 60_000);
+    startRoaming();
+    return true;
+  };
   const loadRoom = async () => {
     const a = api();
     if (!a?.room) { if (++tries < 100) setTimeout(loadRoom, 200); return; }   // pywebview's api comes a moment later
-    // the realistic room (Blender renders) if they're there, else the simple 3D one
+    // the room she walks around in (room3d), else the realistic pictures, else the simple 3D one
     try {
       const spec = await a.room!();
+      if (await loadRoom3d(spec.latitude, spec.longitude)) return;
       const plates = await Plates.load("room", TOWARD === -1, spec.latitude, spec.longitude);
       if (plates) {
         const tick = () => plates.update(FAKE_DATE ?? new Date(), { ambient, key: sun });
@@ -430,7 +511,8 @@ if (STAGE) {
       }
     }, 5_000);
   };
-  loadRoom();
+  if (ROAM === "1") loadRoom3d(33.42, -111.94);   // checks: no window api
+  else loadRoom();
 }
 
 // ----- her own screen: no mouse; while idle, now and then a glance over at the laptop -----

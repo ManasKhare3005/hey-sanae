@@ -6,6 +6,7 @@ import io
 import logging
 import re
 import threading
+import time
 import wave
 
 import numpy as np
@@ -498,6 +499,27 @@ class SapiTTS:
         self.engine.runAndWait()
 
 
+class Hold:
+    """Her own screen asks her voice to wait while she walks over to you (avatar/roam.ts): the reply is
+    ready, she says it when she arrives. Never longer than MAX_S, whatever the page says."""
+    MAX_S = 8.0
+
+    def __init__(self, clock=time.monotonic, sleep=time.sleep):
+        self.until = 0.0
+        self.clock, self.sleep = clock, sleep
+
+    def set(self, seconds: float):
+        self.until = self.clock() + max(0.0, min(float(seconds or 0), self.MAX_S))
+
+    def wait(self):
+        end = self.clock() + self.MAX_S
+        while self.clock() < min(self.until, end):
+            self.sleep(0.05)
+
+
+HOLD = Hold()
+
+
 class Speaker:
     """Speaks text, muting the microphone meanwhile so Sanae doesn't hear itself."""
 
@@ -618,6 +640,7 @@ class Speaker:
                 log.debug("on_speech failed: %s", exc)
 
     def _starting(self, audio, sr: int, text: str = ""):
+        HOLD.wait()                                   # she's still walking over to you (her own screen)
         if self.on_speech is None:
             return
         try:

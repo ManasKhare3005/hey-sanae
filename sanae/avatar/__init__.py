@@ -296,6 +296,45 @@ class AvatarApi:
 
         threading.Thread(target=go, daemon=True).start()
 
+    def daily_outfit(self, available: list):
+        """Her own screen, each morning: what she puts on today (outfits.py), or "" to keep what she has on."""
+        from .outfits import daily
+
+        look = _picked()
+        pick, new = daily(look, [str(a) for a in (available or [])], self.weather())
+        if new is not look:
+            LOOK_FILE.parent.mkdir(parents=True, exist_ok=True)
+            LOOK_FILE.write_text(json.dumps(new), encoding="utf-8")
+        return pick
+
+    def weather(self):
+        """Today's weather where you live (cached 30 min): her blanket, her outfit, rain at the window."""
+        if getattr(self, "_weather", None) is None:
+            from ..briefing import Weather
+            from ..config import load_config
+
+            b = load_config().get("briefing") or {}
+            loc = b.get("location") or {}
+            self._weather = Weather(loc.get("latitude", 33.4255), loc.get("longitude", -111.94), b.get("units", "fahrenheit"))
+        try:
+            w = self._weather.today()
+            return {**w, "unit": self._weather.units} if w else None
+        except Exception as exc:
+            log.debug("weather: %s", exc)
+            return None
+
+    def hold(self, seconds: float = 0):
+        """Her own screen: she walks over to you before answering; her voice waits up to `seconds` (0 = go)."""
+        import requests
+
+        def go():
+            try:
+                requests.post(self._base + "/api/avatar/hold", params={"seconds": float(seconds or 0)}, timeout=2)
+            except Exception as exc:
+                log.debug("avatar hold: %s", exc)
+
+        threading.Thread(target=go, daemon=True).start()
+
     def open_app(self):
         """Double-clicked: the Sanae window."""
         from ..app import open_app
@@ -438,6 +477,10 @@ def save_worn(kind: str, name: str, path: Path | None = None):
     path = path or LOOK_FILE
     d = _picked(path)
     d[kind] = name
+    if kind == "outfit":                     # your pick holds for the rest of today (outfits.daily)
+        from .outfits import today
+
+        d.update(outfit_by="you", outfit_day=today())
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(d), encoding="utf-8")
 

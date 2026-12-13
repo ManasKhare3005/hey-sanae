@@ -24,7 +24,7 @@ export function weights(elev: number): Record<Time, number> {
 }
 
 /** Light on her to match the room: [ambient colour, ambient strength, key colour, key strength, key position]. */
-function herLight(w: Record<Time, number>): [THREE.Color, number, THREE.Color, number, THREE.Vector3] {
+export function herLight(w: Record<Time, number>): [THREE.Color, number, THREE.Color, number, THREE.Vector3] {
   const dark = w.evening + w.night;
   const ambient = new THREE.Color(1, 1, 1).lerp(new THREE.Color(1, 0.82, 0.66), dark + 0.5 * w.golden);
   const key = new THREE.Color(1, 1, 1).lerp(new THREE.Color(1, 0.74, 0.5), dark + 0.6 * w.golden);

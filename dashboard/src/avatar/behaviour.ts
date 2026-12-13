@@ -149,6 +149,9 @@ export class Behaviour {
   private emotionUntil = 0;                            // this.t when the emotion fades back to the resting one
   resting: Emotion = "neutral";                        // her mood, between replies
   drowsy = 0;                                          // 0-1: late at night (season.ts), heavier lids and slower blinks
+  dozing = 0;                                          // 0-1: asleep on the sofa (roam mind.ts): eyes shut, no blinks
+  /** where her eyes look instead of at you (her room: out of the window, where she's walking), or null */
+  gazeAt: THREE.Vector3 | null = null;
   private peekSide = 0;                                // tucked in at a screen edge: +1 left, -1 right
   private cursor: { x: number; y: number; at: number } | null = null;   // offset from his head, in window heights
   private frozenAt: number | null = null;
@@ -330,6 +333,7 @@ export class Behaviour {
         else target[k] += v;
       }
     }
+    if (this.dozing > 0) target.eyesClosed = Math.max(target.eyesClosed, this.dozing);
     if (awake && this.drowsy > 0) {
       target.eyesClosed = Math.max(target.eyesClosed, this.drowsy * (mode === "speaking" ? 0.3 : 0.48));
       face.browSoft = Math.max(face.browSoft, this.drowsy * 0.3);
@@ -558,11 +562,12 @@ export class Behaviour {
     this.saccade.cx = damp(this.saccade.cx, this.saccade.x, 40, dt);
     this.saccade.cy = damp(this.saccade.cy, this.saccade.y, 40, dt);
     const cam = this.camera.position;
-    this.gaze.position.set(cam.x + p.gazeX + this.saccade.cx, cam.y + p.gazeY + this.saccade.cy, cam.z);
+    if (this.gazeAt) this.gaze.position.copy(this.gazeAt).add(new THREE.Vector3(this.saccade.cx, this.saccade.cy, 0));
+    else this.gaze.position.set(cam.x + p.gazeX + this.saccade.cx, cam.y + p.gazeY + this.saccade.cy, cam.z);
 
     // Blinks on their own (sometimes two); eyesClosed covers sleeping / drowsy
     this.nextBlink -= dt;
-    if (this.nextBlink <= 0 && this.blinkT < 0 && mode !== "asleep") {
+    if (this.nextBlink <= 0 && this.blinkT < 0 && mode !== "asleep" && this.dozing < 0.5) {
       this.blinkT = 0;
       this.nextBlink = this.doubleBlink ? 0.12 : rand(2, 6);
       this.doubleBlink = !this.doubleBlink && Math.random() < 0.18;

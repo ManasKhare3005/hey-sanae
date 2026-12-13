@@ -31,3 +31,6 @@ SANAE_FIXES.md
 *.xlsx
 dashboard/public/room/
 dashboard/public/wardrobe/
+
+# her walk-around room, rendered by scripts/room/build_room.py --layout roam
+dashboard/public/room3d/

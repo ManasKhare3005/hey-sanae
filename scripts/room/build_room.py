@@ -35,6 +35,19 @@ CEILING = 2.6
 WIN_X, WIN_W, WIN_BOTTOM, WIN_TOP = 0.8, 0.95, 0.95, 1.72
 
 
+# --layout roam: the room she walks around in (dashboard/src/avatar/roam.ts). The sofa moves left so the
+# window is free to stand at, the shelf goes right, a wide camera sees the whole floor. Renders go to
+# dashboard/public/room3d/ with a depth picture (her body is hidden behind furniture by it) and
+# room.json (camera, her spots, the sofa seat). The plate is rendered PAD x bigger than the screen so
+# the page can pan a little to keep her framed (camera.setViewOffset on the same crop).
+ROAM = {
+    "cam_pos": (0.25, 1.32, 3.7), "cam_at": (0.25, 0.92, -1.0), "fov_y": 38.0, "pad": 1.2,
+    "sofa": (-1.15, -0.92, 1.6), "lamp": (-2.17, -1.22), "shelf": (2.3, 1.95), "plant": (-2.02, 0.05),
+}
+LAYOUT = "screen"
+OUT3D = ROOT / "dashboard" / "public" / "room3d"
+
+
 def b(x: float, y: float, z: float) -> Vector:
     """three.js point -> Blender point."""
     return Vector((x, -z, y))
@@ -354,22 +367,26 @@ def build():
     curtain("curtain_l", wx0 - cw - 0.5, wx0 - cw - 0.01, hem, rail - 0.015, cy + 0.01, linen, seed=3)
     curtain("curtain_r", wx1 + cw + 0.01, wx1 + cw + 0.5, hem, rail - 0.015, cy + 0.01, linen, seed=8)
     # furniture (positions in three.js x; Blender y = distance from the wall)
-    import_model("Sofa_01", width=1.72, at=b(0.45, 0, -WALL_Y + 0.6))
-    import_model("throw_pillows_01", width=0.9, at=b(0.05, 0.42, -WALL_Y + 0.58))
-    import_model("potted_plant_02", height=1.0, at=b(1.85, 0, -WALL_Y + 0.42), turn=20)
-    shelf = import_model("Shelf_01", height=2.0, at=b(-1.0, 0, -WALL_Y + 0.17))
-    levels = [z for z in top_surfaces(shelf, -0.75, WALL_Y - 0.15) if 0.4 < z < 1.95]
+    roam = LAYOUT == "roam"
+    sx, sz, sw = ROAM["sofa"] if roam else (0.45, -WALL_Y + 0.6, 1.72)
+    sofa = import_model("Sofa_01", width=sw, at=b(sx, 0, sz))
+    import_model("throw_pillows_01", width=0.9 * sw / 1.72, at=b(sx - 0.4 * sw / 1.72, 0.42, sz - 0.02))
+    px, pz = ROAM["plant"] if roam else (1.85, -WALL_Y + 0.42)
+    import_model("potted_plant_02", height=1.0, at=b(px, 0, pz), turn=20)
+    shx = ROAM["shelf"][0] if roam else -1.0
+    shelf = import_model("Shelf_01", height=ROAM["shelf"][1] if roam else 2.0, at=b(shx, 0, -WALL_Y + 0.17))
+    levels = [z for z in top_surfaces(shelf, shx + 0.25, WALL_Y - 0.15) if 0.4 < z < 1.95]
     if levels:
-        import_model("book_encyclopedia_set_01", width=0.42, at=Vector((-0.8, WALL_Y - 0.15, levels[0])))
+        import_model("book_encyclopedia_set_01", width=0.42, at=Vector((shx + 0.2, WALL_Y - 0.15, levels[0])))
     if len(levels) > 1:
-        import_model("ceramic_vase_03", height=0.3, at=Vector((-0.62, WALL_Y - 0.15, levels[1])))
-        import_model("potted_plant_04", height=0.24, at=Vector((-0.95, WALL_Y - 0.15, levels[1])))
+        import_model("ceramic_vase_03", height=0.3, at=Vector((shx + 0.38, WALL_Y - 0.15, levels[1])))
+        import_model("potted_plant_04", height=0.24, at=Vector((shx + 0.05, WALL_Y - 0.15, levels[1])))
     if len(levels) > 2:
-        import_model("book_encyclopedia_set_01", width=0.4, at=Vector((-0.75, WALL_Y - 0.15, levels[2])), turn=4)
+        import_model("book_encyclopedia_set_01", width=0.4, at=Vector((shx + 0.25, WALL_Y - 0.15, levels[2])), turn=4)
     # a floor lamp between the shelf and the sofa: the shade glows when it's on
     metal = plain("lamp metal", (0.06, 0.055, 0.05, 1), 0.3)
     metal.node_tree.nodes["Principled BSDF"].inputs["Metallic"].default_value = 0.8
-    lx, ly = -0.45, WALL_Y - 0.55
+    lx, ly = (ROAM["lamp"][0], -ROAM["lamp"][1]) if roam else (-0.45, WALL_Y - 0.55)
     bpy.ops.mesh.primitive_cylinder_add(radius=0.011, depth=1.42, location=(lx, ly, 0.73), vertices=20)
     bpy.context.object.data.materials.append(metal)
     bpy.ops.mesh.primitive_cylinder_add(radius=0.14, depth=0.022, location=(lx, ly, 0.011), vertices=40)
@@ -423,18 +440,20 @@ def build():
     portal.rotation_euler = (math.radians(90), 0, 0)              # the light comes in toward -y
     world = sky_world()
     # camera, with a real lens: she's in focus, the room a touch soft, the view outside softer
-    pos, at = b(*CAM_POS), b(*CAM_AT)
+    pos, at = (b(*ROAM["cam_pos"]), b(*ROAM["cam_at"])) if roam else (b(*CAM_POS), b(*CAM_AT))
     bpy.ops.object.camera_add(location=pos)
     cam = bpy.context.object
     cam.rotation_euler = (at - pos).to_track_quat("-Z", "Y").to_euler()
     cam.data.sensor_fit = "VERTICAL"
-    cam.data.angle_y = math.radians(FOV_Y)
+    fov = ROAM["fov_y"] if roam else FOV_Y
+    pad = ROAM["pad"] if roam else 1.0
+    cam.data.angle_y = 2 * math.atan(math.tan(math.radians(fov) / 2) * pad)
     cam.data.clip_start = 0.05
-    cam.data.dof.use_dof = True
+    cam.data.dof.use_dof = not roam             # she walks all over: everything in focus
     cam.data.dof.focus_distance = (pos - b(CAM_POS[0], 1.3, 0.0)).length
     cam.data.dof.aperture_fstop = 4.0
     bpy.context.scene.camera = cam
-    return {"fill": fill, "lamp": lamp, "bulbs": bulb_mat, "shade": shade, "world": world}
+    return {"fill": fill, "lamp": lamp, "bulbs": bulb_mat, "shade": shade, "world": world, "sofa": sofa, "cam": cam}
 
 
 # time of day: the sky (which way the window looks: u of the panorama at the window's centre; sky light;
@@ -492,7 +511,10 @@ def render(times: list[str], samples: int, keep_blend: bool, scale: int, gpu: bo
     scene.cycles.use_denoising = True
     scene.cycles.max_bounces = 10
     scene.cycles.sample_clamp_indirect = 8
-    scene.render.resolution_x, scene.render.resolution_y = SIZE
+    roam = LAYOUT == "roam"
+    out_dir = OUT3D if roam else OUT
+    size = (round(SIZE[0] * ROAM["pad"]), round(SIZE[1] * ROAM["pad"])) if roam else SIZE
+    scene.render.resolution_x, scene.render.resolution_y = size
     scene.render.resolution_percentage = scale
     scene.render.film_transparent = True              # the window is see-through: the page's live sky is behind it
     scene.cycles.film_transparent_glass = True
@@ -500,14 +522,106 @@ def render(times: list[str], samples: int, keep_blend: bool, scale: int, gpu: bo
     scene.render.image_settings.color_mode = "RGBA"
     scene.view_settings.view_transform = "AgX"
     scene.view_settings.look = "AgX - Medium High Contrast"
-    OUT.mkdir(parents=True, exist_ok=True)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if roam:
+        write_room_json(parts, size)
     if keep_blend:
         bpy.ops.wm.save_as_mainfile(filepath=str(ASSETS / "room.blend"))
     for name in times:
         light(parts, name, TIMES[name])
-        scene.render.filepath = str(OUT / f"{name}.png")
+        scene.render.filepath = str(out_dir / f"{name}.png")
         bpy.ops.render.render(write_still=True)
         print("rendered", name, flush=True)
+    if roam:
+        render_depth(out_dir / "depth.exr")
+
+
+def bounds3(objs) -> tuple[Vector, Vector]:
+    """World bounding box of some objects, in three.js coordinates (lo, hi)."""
+    pts = [o.matrix_world @ Vector(c) for o in objs if o.type == "MESH" for c in o.bound_box]
+    xs = [p.x for p in pts]
+    ys = [p.z for p in pts]
+    zs = [-p.y for p in pts]
+    return Vector((min(xs), min(ys), min(zs))), Vector((max(xs), max(ys), max(zs)))
+
+
+def write_room_json(parts, size):
+    """What the page needs to put her in the picture: the camera, the sofa seat, the window, places to be,
+    and the furniture footprints to walk around (all three.js coordinates, metres)."""
+    import json
+
+    bpy.context.view_layer.update()
+    deps = bpy.context.evaluated_depsgraph_get()
+    sofa_objs = [o for o in parts["sofa"] if o.type == "MESH"]
+    lo, hi = bounds3(sofa_objs)
+    sx = (lo.x + hi.x) / 2
+    sz = (lo.z + hi.z) / 2
+
+    def down(x, z, top=1.2):
+        hit, loc, *_ = bpy.context.scene.ray_cast(deps, b(x, top, z), Vector((0, 0, -1)))
+        return loc.z if hit else None
+
+    def toward_back(x, y, z):          # from the front of the sofa toward the wall (three -z = Blender +y)
+        hit, loc, *_ = bpy.context.scene.ray_cast(deps, b(x, y, z), Vector((0, 1, 0)))
+        return -loc.y if hit else None
+
+    seat_y = down(sx, sz + 0.05) or 0.45
+    front = toward_back(sx, seat_y - 0.08, hi.z + 0.3) or hi.z
+    back = toward_back(sx, seat_y + 0.25, hi.z + 0.3) or lo.z
+    obstacles = []
+    for o in bpy.data.objects:
+        if o.name.endswith("_pivot") and not o.name.startswith(("book", "ceramic", "potted_plant_04", "throw")):
+            kids = [c for c in o.children_recursive if c.type == "MESH"]
+            if kids:
+                a, c = bounds3(kids)
+                obstacles.append({"name": o.name[:-6], "x0": a.x, "z0": a.z, "x1": c.x, "z1": c.z, "top": c.y})
+    lx, lz = ROAM["lamp"]
+    obstacles.append({"name": "lamp", "x0": lx - 0.16, "z0": lz - 0.16, "x1": lx + 0.16, "z1": lz + 0.16, "top": 1.65})
+    cam = parts["cam"]
+    data = {
+        "camera": {"pos": list(ROAM["cam_pos"]), "at": list(ROAM["cam_at"]), "fov_y": ROAM["fov_y"], "pad": ROAM["pad"],
+                   "size": list(size), "crop": list(SIZE), "clip": [cam.data.clip_start, cam.data.clip_end]},
+        "sofa": {"x": sx, "z": sz, "x0": lo.x, "x1": hi.x, "seat_y": seat_y, "front_z": front, "back_z": back, "top": hi.y},
+        "window": {"x": WIN_X, "w": WIN_W, "bottom": WIN_BOTTOM, "top": WIN_TOP, "sill_z": -(WALL_Y - 0.06)},
+        "walls": {"x0": -2.4, "x1": 3.0, "back_z": -WALL_Y, "front_z": 4.0},
+        "obstacles": obstacles,
+    }
+    (OUT3D / "room.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
+    print("room.json", json.dumps(data["sofa"]), flush=True)
+
+
+def render_depth(path: Path):
+    """Distance from the camera plane for every pixel (metres, 0 where nothing is: the sky), one sample,
+    no filtering so edges don't blend two depths."""
+    scene = bpy.context.scene
+    mat = bpy.data.materials.new("depth")
+    mat.use_nodes = True
+    nodes, links = mat.node_tree.nodes, mat.node_tree.links
+    nodes.clear()
+    camdata = nodes.new("ShaderNodeCameraData")
+    emit = nodes.new("ShaderNodeEmission")
+    out = nodes.new("ShaderNodeOutputMaterial")
+    links.new(camdata.outputs["View Z Depth"], emit.inputs["Color"])
+    links.new(emit.outputs["Emission"], out.inputs["Surface"])
+    vl = bpy.context.view_layer
+    vl.material_override = mat
+    for o in bpy.data.objects:                         # lights would add nothing to an emission override
+        if o.type == "LIGHT":
+            o.hide_render = True
+    scene.cycles.samples = 1
+    scene.cycles.use_denoising = False
+    scene.cycles.filter_width = 0.01
+    scene.cycles.film_transparent_glass = False
+    scene.view_settings.view_transform = "Standard"
+    scene.view_settings.look = "None"
+    scene.view_settings.exposure = 0
+    scene.render.image_settings.file_format = "OPEN_EXR"
+    scene.render.image_settings.color_depth = "32"
+    scene.render.image_settings.color_mode = "RGBA"
+    scene.render.filepath = str(path)
+    bpy.ops.render.render(write_still=True)
+    vl.material_override = None
+    print("rendered depth", flush=True)
 
 
 def main():
@@ -518,7 +632,10 @@ def main():
     p.add_argument("--scale", type=int, default=100, help="resolution percent (50 for quick previews)")
     p.add_argument("--blend", action="store_true", help="also save models/room/room.blend")
     p.add_argument("--gpu", action="store_true", help="render on the NVIDIA card (OptiX/CUDA) if there is one")
+    p.add_argument("--layout", default="screen", choices=["screen", "roam"], help="roam: the room she walks around in")
     a = p.parse_args(argv)
+    global LAYOUT
+    LAYOUT = a.layout
     render([t for t in a.times.split(",") if t in TIMES], a.samples, a.blend, a.scale, a.gpu)
 
 
