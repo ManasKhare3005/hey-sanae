@@ -52,13 +52,15 @@ export const GESTURES: Record<GestureName, Def> = {
   wave: {
     dur: 2.4, easeIn: 0.35, easeOut: 0.45,
     pose: (t) => {
-      const w = Math.sin(t * TAU * 2.0) * 0.25;
+      // the wave comes from the wrist and forearm together, the wrist a beat behind (flow.ts adds the trail)
+      const w = Math.sin(t * TAU * 2.0);
+      const lag = Math.sin(t * TAU * 2.0 - 0.9);
       return {
         arms: {
           rightShoulder: [0, 0, 0.08],
-          rightUpperArm: [0, 1.1, -0.9],
-          rightLowerArm: [0, 0, 2.4 + w],
-          rightHand: [0, 0, w * 0.5],
+          rightUpperArm: [0, 1.1 + 0.04 * w, -0.9],
+          rightLowerArm: [0.1 * w, 0, 2.4 + 0.14 * w],
+          rightHand: [0.15 * lag, 0, 0.38 * lag],
         },
         head: [0, 0.04, -0.06],
         face: { smile: 0.7, eyeSmile: 0.25, browSoft: 0.4 },
@@ -157,7 +159,7 @@ export const ARM_GESTURES = new Set<GestureName>(["wave", "shrug", "cheer", "cov
 /**
  * Talking hands: while he speaks a longer sentence he may bring one or both forearms up in front
  * (hands at chest height, inside the picture) and move them in small beats on stressed words.
- * Blended by behaviour.ts under any gesture; BEAT is added (times the beat's strength) on top.
+ * Blended by behaviour.ts under any gesture; flow.ts adds the beats, the slow drift and the follow-through.
  */
 export type TalkName = "right" | "both" | "left";
 
@@ -180,11 +182,4 @@ export const TALK: Record<TalkName, Bones> = {
     leftLowerArm: [0, -1.5, -0.45],
     leftHand: [0, 0, 0.2],
   },
-};
-
-export const BEAT: Bones = {
-  rightLowerArm: [0, 0, -0.16],
-  rightHand: [0, 0, -0.12],
-  leftLowerArm: [0, 0, 0.16],
-  leftHand: [0, 0, 0.12],
 };

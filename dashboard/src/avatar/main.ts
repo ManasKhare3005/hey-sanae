@@ -36,6 +36,7 @@ import { Season } from "./season";
 import { Room, type RoomSpec } from "./room";
 import { Plates } from "./plates";
 import { makeLifelike } from "./lifelike";
+import { HairAir } from "./hair";
 
 const params = new URLSearchParams(location.search);
 const LOOK = params.get("look") ?? "toon";           // "3d": lit like a real figure (lifelike.ts)
@@ -222,6 +223,7 @@ loader.load(MODEL, (gltf) => {
   sharpenTextures(v.scene);
   if (LOOK === "3d") materialKinds = makeLifelike(v.scene, renderer, scene, sun);
   restPose(v);
+  hairAir = new HairAir(v);
   frameModel(v);
   scene.add(v.scene);
   vrm = v;
@@ -280,6 +282,7 @@ function restPose(v: VRM) {
 
 // ----- loop with a frame cap -----
 const clock = new THREE.Clock();
+let hairAir: HairAir | null = null;
 let last = 0;
 let cap = FPS;
 
@@ -319,7 +322,11 @@ function frame(now: number) {
   if (active !== wasActive) { wasActive = active; api()?.activity?.(active); }
   if (vrm && behaviour) {
     behaviour.update(modeOf(link), link, dt);
-    vrm.update(dt);                                              // expressions, look-at, spring bones (hair)
+    // expressions, look-at, spring bones (hair). Soft hair springs overshoot on long steps (a slow frame,
+    // a busy GPU), so long frames are split into ~60 Hz steps
+    hairAir?.update(clock.elapsedTime);
+    const steps = Math.min(6, Math.ceil(dt * 60 - 0.01));
+    for (let i = 0; i < steps; i++) vrm.update(dt / steps);
     behaviour.face.apply();                                     // after vrm.update: brows, eyes, mouth corners
   }
   renderer.render(scene, camera);

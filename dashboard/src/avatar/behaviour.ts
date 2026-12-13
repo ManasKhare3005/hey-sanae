@@ -21,7 +21,8 @@
 import * as THREE from "three";
 import type { VRM } from "@pixiv/three-vrm";
 import type { LinkState, Speech } from "./link";
-import { ARM_BONES, ARM_GESTURES, BEAT, GESTURES, REST, TALK, type ArmBone, type GestureName, type TalkName, type Vec3 } from "./gesture";
+import { ArmFlow, BEAT, drift, fingers } from "./flow";
+import { ARM_BONES, ARM_GESTURES, GESTURES, REST, TALK, type ArmBone, type GestureName, type TalkName, type Vec3 } from "./gesture";
 import { CHANNELS, Face, type Channel } from "./face";
 
 export type Mode = "idle" | "listening" | "thinking" | "speaking" | "paused" | "asleep";
@@ -162,6 +163,7 @@ export class Behaviour {
   private ear = { floor: 0, since: -1, lastLoud: -99, lastNod: -99, at: 0 };
   // how fast the arms move (rad/s, the fastest bone), for the window outline
   private prevArms: Partial<Record<ArmBone, Vec3>> = {};
+  private flow = new ArmFlow();
   armSpeed = 0;
 
   constructor(private vrm: VRM, private camera: THREE.Camera, scene: THREE.Scene) {
@@ -510,24 +512,29 @@ export class Behaviour {
     const breath = Math.sin(t * 1.6 * (mode === "asleep" ? 0.55 : 1));
     const h = this.vrm.humanoid;
     let speed = 0;
-    for (const b of ARM_BONES) {
+    const dr = tName && tw > 0.01 ? drift(t, wander, this.sp.question) : null;
+    ARM_BONES.forEach((b, bi) => {
       const r = REST[b] ?? [0, 0, 0];
       const tp = tName ? TALK[tName][b] : undefined;
       const bt = tp ? BEAT[b] : undefined;
       const base: Vec3 = [0, 1, 2].map((i) => {
-        let v = r[i] + ((tp ?? r)[i] - r[i]) * tw + (bt ? bt[i] * tb * tw : 0);
+        let v = r[i] + ((tp ?? r)[i] - r[i]) * tw + (bt ? bt[i] * tb * tw : 0) + (dr?.[b]?.[i] ?? 0) * tw;
+        // hanging arms aren't frozen either: they sway a little with the body
+        if (/UpperArm|LowerArm/.test(b) && i > 0) v += wander(t, 30 + bi * 2 + i) * 0.025 * (1 - tw);
         if (b === "rightShoulder" && i === 2) v += breath * 0.012;   // shoulders rise with the breath
         if (b === "leftShoulder" && i === 2) v -= breath * 0.012;
         return v;
       }) as Vec3;
       const g = gx?.arms?.[b] ?? base;
-      const out: Vec3 = [0, 1, 2].map((i) => base[i] + (g[i] - base[i]) * gw) as Vec3;
+      const target: Vec3 = [0, 1, 2].map((i) => base[i] + (g[i] - base[i]) * gw) as Vec3;
+      const out = this.flow.step(b, target, dt);                // shoulder leads, the hand trails
       h.getNormalizedBoneNode(b)?.rotation.set(out[0], out[1], out[2]);
       const prev = this.prevArms[b];
       if (prev && dt > 0) speed = Math.max(speed, Math.abs(out[0] - prev[0]) / dt, Math.abs(out[1] - prev[1]) / dt, Math.abs(out[2] - prev[2]) / dt);
       this.prevArms[b] = out;
-    }
+    });
     this.armSpeed = speed;
+    fingers(this.vrm, t, tw * 0.8, this.active?.name === "cheer" ? gw : 0);
     this.vrm.scene.position.y = add(gx?.lift);
 
     // Body: breathing, slow weight shifts
