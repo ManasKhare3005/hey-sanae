@@ -226,6 +226,11 @@ class AvatarApi:
         """From the page: she's talking, listening, thinking or showing a bubble / gesture (or done)."""
         self._active = bool(flag)
 
+    def wear(self, kind: str, name: str):
+        """From her wardrobe: she put on another hairstyle / outfit; keep it for next time."""
+        save_worn(kind, name)
+        log.info("avatar: wearing %s %s", kind, name)
+
     def busy(self, flag: bool):
         """From the page: Whisper started / finished transcribing. Only then is the avatar held on the
         E-cores (Whisper uses the others); the rest of the time it may use every core, because the
@@ -404,14 +409,37 @@ def see_through(window):
 LOOK_FILE = ROOT / "data" / "avatar-look.json"
 
 
-def hairstyle(avatar_cfg: dict, path: Path | None = None) -> str:
-    """Her hairstyle: the last one picked (data/avatar-look.json, set by voice or the dashboard),
-    else config avatar.hair. "long" = her VRoid hair."""
+DEFAULT_WORN = {"hair": "long", "outfit": "varsity"}
+
+
+def _picked(path: Path | None = None) -> dict:
     try:
-        picked = json.loads((path or LOOK_FILE).read_text(encoding="utf-8")).get("hair")
-    except (OSError, ValueError, AttributeError):
-        picked = None
-    return str(picked or avatar_cfg.get("hair") or "long")
+        d = json.loads((path or LOOK_FILE).read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def worn(avatar_cfg: dict, path: Path | None = None) -> dict[str, str]:
+    """What she wears: the last pick from her wardrobe (data/avatar-look.json), else config
+    avatar.hair / avatar.outfit. hair "long" = her VRoid hair, outfit "varsity" = what she was built with."""
+    picked = _picked(path)
+    return {k: str(picked.get(k) or avatar_cfg.get(k) or d) for k, d in DEFAULT_WORN.items()}
+
+
+def hairstyle(avatar_cfg: dict, path: Path | None = None) -> str:
+    return worn(avatar_cfg, path)["hair"]
+
+
+def save_worn(kind: str, name: str, path: Path | None = None):
+    """Remember a wardrobe pick (only known kinds, plain names)."""
+    if kind not in DEFAULT_WORN or not re.fullmatch(r"[\w-]{1,40}", name or ""):
+        return
+    path = path or LOOK_FILE
+    d = _picked(path)
+    d[kind] = name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(d), encoding="utf-8")
 
 
 def saved_position(path: Path | None = None, size: tuple[int, int] | None = None) -> tuple[int, int] | None:
@@ -677,8 +705,8 @@ def main(argv: list[str] | None = None):
     query = (f"?v={int(PAGE.stat().st_mtime)}&fps={args.fps}&asleep_fps={args.asleep_fps}&busy_fps={args.busy_fps}"
              + (f"&frame={args.frame}" if not live2d else "")   # vrm framing; live2d takes a number (default 0.37)
              + f"&tex={args.tex}&scale={args.scale:g}&lipsync_ms={a.get('lip_sync_delay_ms', 80)}"
-             + f"&hair={quote(str(hairstyle(a)), safe='')}"
-             f"&ws={quote(ws, safe='')}&standalone={int(args.standalone)}"
+             + "".join(f"&{k}={quote(v, safe='')}" for k, v in worn(a).items())
+             + f"&ws={quote(ws, safe='')}&standalone={int(args.standalone)}"
              + ("&debug=1" if args.debug else "") + ("&snapshot=1" if args.snapshot else "")
              # encoded: a "/" in the query would confuse pywebview's file server
              + (f"&model={quote(args.model, safe='')}" if args.model else "")

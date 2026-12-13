@@ -1,0 +1,108 @@
+/**
+ * Her wardrobe (her own screen): a hanger button in the corner opens a panel with every hairstyle and
+ * outfit in her model as picture cards; tap one and she wears it at once (and keeps it: the window
+ * saves the pick in data/avatar-look.json). New styles and outfits show up here by themselves:
+ *   hair:    "long" (her VRoid hair) + every mesh "Hairstyle_<name>"
+ *   outfits: "varsity" (the jacket and skirt she was built with) + every mesh "Outfit_<name>"
+ * Pictures come from wardrobe/<kind>_<name>.png (scripts/wardrobe_thumbs.py); a letter tile if missing.
+ */
+import type { VRM } from "@pixiv/three-vrm";
+import type * as THREE from "three";
+import "./wardrobe.css";
+
+export type Kind = "hair" | "outfit";
+const DEFAULT: Record<Kind, string> = { hair: "long", outfit: "varsity" };
+const PREFIX: Record<Kind, string> = { hair: "Hairstyle_", outfit: "Outfit_" };
+const LABEL: Record<string, string> = {
+  "hair:long": "Long (anime)", "hair:smooth": "Smooth", "outfit:varsity": "Varsity jacket",
+};
+// the clothes she was built with (outfit "varsity"): parts of her body mesh, by material
+const BUILT_IN = /^Sanae_(Jacket|Skirt)/;
+
+const nice = (kind: Kind, name: string) =>
+  LABEL[`${kind}:${name}`] ?? name.replace(/[_-]+/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+
+/** What she can wear, from the model. */
+export function closet(v: VRM): Record<Kind, string[]> {
+  const out: Record<Kind, Set<string>> = { hair: new Set([DEFAULT.hair]), outfit: new Set([DEFAULT.outfit]) };
+  v.scene.traverse((o) => {
+    for (const kind of ["hair", "outfit"] as Kind[]) {
+      if (o.name.startsWith(PREFIX[kind])) out[kind].add(o.name.slice(PREFIX[kind].length));
+    }
+  });
+  return { hair: [...out.hair], outfit: [...out.outfit] };
+}
+
+const materialName = (o: THREE.Object3D) => {
+  const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+  return (Array.isArray(m) ? m[0] : m)?.name ?? "";
+};
+
+/** Show one style of a kind, hide the rest. Unknown names fall back to the default. Returns the one worn. */
+export function wear(v: VRM, kind: Kind, name: string): string {
+  const pick = closet(v)[kind].includes(name) ? name : DEFAULT[kind];
+  v.scene.traverse((o) => {
+    if (o.name.startsWith(PREFIX[kind])) o.visible = o.name === PREFIX[kind] + pick;
+    else if (kind === "hair" && o.name === "Hair001") o.visible = pick === DEFAULT.hair;
+    else if (kind === "outfit" && (o as THREE.Mesh).isMesh && BUILT_IN.test(materialName(o))) o.visible = pick === DEFAULT.outfit;
+  });
+  return pick;
+}
+
+const HANGER = `<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.7"
+  stroke-linecap="round" stroke-linejoin="round"><path d="M12 7.5a2 2 0 1 1 2-2"/><path d="M12 7.5v1.2L3.2 15.1a1.3 1.3 0 0 0 .8 2.4h16a1.3 1.3 0 0 0 .8-2.4L12 8.7"/></svg>`;
+
+export class Wardrobe {
+  private btn: HTMLButtonElement;
+  private panel: HTMLDivElement;
+  private worn: Record<Kind, string>;
+
+  constructor(private vrm: VRM, worn: Record<Kind, string>, private save: (kind: Kind, name: string) => void) {
+    this.worn = { ...worn };
+    this.btn = document.createElement("button");
+    this.btn.id = "wardrobe-btn";
+    this.btn.title = "Wardrobe";
+    this.btn.innerHTML = HANGER;
+    this.btn.addEventListener("click", () => this.toggle());
+    this.panel = document.createElement("div");
+    this.panel.id = "wardrobe";
+    document.body.append(this.btn, this.panel);
+  }
+
+  get open() { return this.panel.classList.contains("on"); }
+
+  toggle(show = !this.open) {
+    if (show) this.draw();
+    this.panel.classList.toggle("on", show);
+    this.btn.classList.toggle("on", show);
+  }
+
+  private draw() {
+    const have = closet(this.vrm);
+    this.panel.innerHTML = `<div class="head"><span>Wardrobe</span><button class="close" aria-label="Close">×</button></div>`;
+    this.panel.querySelector(".close")!.addEventListener("click", () => this.toggle(false));
+    for (const kind of ["hair", "outfit"] as Kind[]) {
+      const sec = document.createElement("section");
+      sec.innerHTML = `<h3>${kind === "hair" ? "Hair" : "Outfits"}</h3>`;
+      const grid = document.createElement("div");
+      grid.className = "grid";
+      for (const name of have[kind]) {
+        const card = document.createElement("button");
+        card.className = "card" + (this.worn[kind] === name ? " worn" : "");
+        const label = nice(kind, name);
+        card.innerHTML = `<div class="pic"><img alt="" src="wardrobe/${kind}_${encodeURIComponent(name)}.png">
+          <span class="letter">${label[0]}</span></div><span class="name">${label}</span>`;
+        const img = card.querySelector("img")!;
+        img.addEventListener("load", () => card.classList.add("has-pic"));
+        card.addEventListener("click", () => {
+          this.worn[kind] = wear(this.vrm, kind, name);
+          this.save(kind, this.worn[kind]);
+          this.draw();
+        });
+        grid.appendChild(card);
+      }
+      sec.appendChild(grid);
+      this.panel.appendChild(sec);
+    }
+  }
+}

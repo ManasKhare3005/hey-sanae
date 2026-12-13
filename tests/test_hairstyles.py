@@ -24,3 +24,23 @@ def test_weights_hand_over_from_head_to_chest():
     assert np.allclose(W.sum(1), 1)
     assert W[0, 0] == 1 and W[2, 2] == 1 and W[1, 1] > 0.4
     assert (J[:, :3] == [5, 4, 3]).all()
+
+
+def test_wardrobe_pick_is_saved_and_checked(tmp_path):
+    from sanae.avatar import save_worn, worn
+    f = tmp_path / "look.json"
+    save_worn("hair", "smooth", f)
+    save_worn("outfit", "summer-dress", f)
+    save_worn("shoes", "boots", f)                  # unknown kind: ignored
+    save_worn("hair", "../evil", f)                 # not a plain name: ignored
+    assert worn({}, f) == {"hair": "smooth", "outfit": "summer-dress"}
+
+
+def test_hair_sunk_into_the_face_is_pushed_out():
+    Q = np.array([[x, y, 0.0] for x in np.linspace(-0.05, 0.05, 11) for y in np.linspace(1.35, 1.45, 11)])
+    N = np.tile([0.0, 0.0, -1.0], (len(Q), 1))       # her face looks toward -z
+    P = np.array([[0, 1.40, 0.004], [0.01, 1.40, -0.002], [0, 1.41, -0.05]])   # two sunk, one well away
+    tri = np.array([[0, 1, 2]])
+    out = hairstyles.clear_face(P, tri, Q, N, gap=0.003)
+    assert (out[:, 2] <= -0.003 + 1e-9).all()
+    assert np.isclose(out[2, 2], -0.05)              # away from her face: untouched

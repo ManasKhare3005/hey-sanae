@@ -37,6 +37,7 @@ import { Room, type RoomSpec } from "./room";
 import { Plates } from "./plates";
 import { makeLifelike } from "./lifelike";
 import { HairAir } from "./hair";
+import { closet, wear, Wardrobe, type Kind } from "./wardrobe";
 
 const params = new URLSearchParams(location.search);
 const LOOK = params.get("look") ?? "toon";           // "3d": lit like a real figure (lifelike.ts)
@@ -137,7 +138,8 @@ type Api = {
   room?: () => Promise<RoomSpec>; room_version?: () => Promise<number>;
   listen?: () => void; open_app?: () => void; reset_position?: () => void;
   busy?: (b: boolean) => void; hide?: () => void; show?: () => void; activity?: (b: boolean) => void;
-  report?: (x: unknown) => void; shape?: (cols: number, rows: number, runs: number[][]) => void; snapshot?: (x: string, mode?: string) => void; toggle?: () => void; close?: () => void };
+  report?: (x: unknown) => void; shape?: (cols: number, rows: number, runs: number[][]) => void; snapshot?: (x: string, mode?: string) => void; toggle?: () => void; close?: () => void;
+  wear?: (kind: string, name: string) => void };
 const api = (): Api | undefined => (window as unknown as { pywebview?: { api?: Api } }).pywebview?.api;
 
 const link = connect(WS, LIPSYNC_MS, {
@@ -166,7 +168,9 @@ let hidden = false;
 let captureLabel = "";
 (window as unknown as { sanaeAvatar: unknown }).sanaeAvatar = {
   materials: () => materialKinds,
-  hair: (name?: string) => (vrm ? hairstyle(vrm, name ?? HAIR) : null),
+  wear: (kind: Kind, name: string) => (vrm ? (WORN[kind] = wear(vrm, kind, name)) : null),
+  closet: () => (vrm ? closet(vrm) : null),
+  wardrobe: (open = true) => wardrobe?.toggle(open),
   camera: () => ({ pos: camera.position.toArray(), fov: camera.fov, aspect: camera.aspect, top: vrm ? (vrm.humanoid.getNormalizedBoneNode("head")?.getWorldPosition(new THREE.Vector3()).y ?? 0) + 0.28 : null }),
   setHidden: (h: boolean) => { hidden = h; },
   peek: (side: string) => behaviour?.setPeek(side),
@@ -224,7 +228,9 @@ loader.load(MODEL, (gltf) => {
   sharpenTextures(v.scene);
   if (LOOK === "3d") materialKinds = makeLifelike(v.scene, renderer, scene, sun);
   restPose(v);
-  hairstyle(v, HAIR);
+  WORN.hair = wear(v, "hair", WORN.hair);
+  WORN.outfit = wear(v, "outfit", WORN.outfit);
+  if (STAGE) wardrobe = new Wardrobe(v, WORN, (kind, name) => { WORN[kind] = name; api()?.wear?.(kind, name); });
   hairAir = new HairAir(v);
   frameModel(v);
   scene.add(v.scene);
@@ -284,19 +290,9 @@ function restPose(v: VRM) {
 
 // ----- loop with a frame cap -----
 const clock = new THREE.Clock();
-// her hairstyle: "long" = her VRoid hair; others are meshes "Hairstyle_<name>" in the model (one shown)
-let HAIR = params.get("hair") || "long";
-function hairstyle(v: VRM, name: string) {
-  const styles = new Set<string>();
-  v.scene.traverse((o) => { if (o.name.startsWith("Hairstyle_")) styles.add(o.name.slice(10)); });
-  const pick = styles.has(name) ? name : "long";
-  v.scene.traverse((o) => {
-    if (o.name.startsWith("Hairstyle_")) o.visible = o.name === `Hairstyle_${pick}`;
-    else if (o.name === "Hair001") o.visible = pick === "long";
-  });
-  HAIR = pick;
-  return { now: pick, styles: ["long", ...styles] };
-}
+// what she wears: hairstyle + outfit (wardrobe.ts); the window remembers the last pick
+const WORN: Record<Kind, string> = { hair: params.get("hair") || "long", outfit: params.get("outfit") || "varsity" };
+let wardrobe: Wardrobe | null = null;
 let hairAir: HairAir | null = null;
 let last = 0;
 let cap = FPS;
@@ -474,6 +470,7 @@ window.addEventListener("mouseup", (e) => {
   const quick = performance.now() - down.at < 400;
   down = null;
   if (moved > 4 || !quick) return;
+  if ((e.target as HTMLElement | null)?.closest?.("#wardrobe, #wardrobe-btn")) return;   // the wardrobe has its own buttons
   if (bubble?.visible && (e.target as HTMLElement | null)?.closest?.("#bubble")) { bubble.dismiss(); return; }   // click the bubble: away
   if (clickTimer) {                               // second click: a double click
     clearTimeout(clickTimer);

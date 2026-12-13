@@ -113,6 +113,53 @@ def _body_weights(P: np.ndarray, slot: dict[str, int]):
     return J, W
 
 
+GAP = 0.003          # hair stays this far in front of her forehead / brows (m)
+
+
+def _face_surface(gltf: dict, arr) -> tuple[np.ndarray, np.ndarray]:
+    """Her forehead skin and brows (bind pose): points and normals."""
+    face = next(m for m in gltf["meshes"] if m["name"] == "Face.baked")
+    Q, N = [], []
+    for p in face["primitives"]:
+        name = gltf["materials"][p["material"]]["name"]
+        if "SKIN" in name or "Brow" in name:
+            Q.append(arr(p["attributes"]["POSITION"]))
+            N.append(arr(p["attributes"]["NORMAL"]))
+    return np.concatenate(Q), np.concatenate(N)
+
+
+def _nearest(P: np.ndarray, Q: np.ndarray, chunk: int = 2048) -> tuple[np.ndarray, np.ndarray]:
+    dist, idx = np.empty(len(P)), np.empty(len(P), int)
+    for s in range(0, len(P), chunk):
+        d2 = ((P[s:s + chunk, None, :] - Q[None, :, :]) ** 2).sum(-1)
+        idx[s:s + chunk] = d2.argmin(1)
+        dist[s:s + chunk] = np.sqrt(d2[np.arange(len(d2)), idx[s:s + chunk]])
+    return dist, idx
+
+
+def clear_face(P: np.ndarray, tri: np.ndarray, Q: np.ndarray, N: np.ndarray, gap: float = GAP,
+               reach: float = 0.03, rounds: int = 12) -> np.ndarray:
+    """Push hair that sinks into her face out in front of it. Sunk hair showed as a dark jagged band
+    across her brows (the skin cut through the fringe). The push is spread over the nearby hair
+    (smoothed over the mesh) so the fringe keeps a smooth surface instead of getting a dent line."""
+    P = P.copy()
+    dist, idx = _nearest(P, Q)
+    near = dist < reach
+    n = N[idx] / np.maximum(np.linalg.norm(N[idx], axis=1, keepdims=True), 1e-9)
+    depth = ((P - Q[idx]) * n).sum(1)
+    push = np.where(near, np.clip(gap - depth, 0, None), 0.0)
+    # neighbours from the triangles; spread the push (max with the smoothed value keeps every fix)
+    e = np.concatenate([tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]]])
+    e = np.concatenate([e, e[:, ::-1]])
+    deg = np.bincount(e[:, 0], minlength=len(P)).astype(float)
+    amount = push.copy()
+    for _ in range(rounds):
+        avg = np.bincount(e[:, 0], weights=amount[e[:, 1]], minlength=len(P)) / np.maximum(deg, 1)
+        amount = np.maximum(push, avg * near)
+    P[near] += n[near] * amount[near, None]
+    return P
+
+
 def saved_styles() -> list[str]:
     return sorted(p.stem for p in FOLDER.glob("*.glb"))
 
@@ -128,9 +175,12 @@ def add_styles(gltf: dict, views: list[bytes], names: list[str] | None = None) -
     skin_i = hair_node["skin"]
     slot = {nodes[j]["name"]: i for i, j in enumerate(gltf["skins"][skin_i]["joints"])}
     mat = _material(gltf, views)
+    arr, _, _ = refine.buffers(gltf, views)
+    face_q, face_n = _face_surface(gltf, arr)
     added = []
     for name in names or saved_styles():
         P, N, uv, tri, jnames, J, W = _load(FOLDER / f"{name}.glb")
+        P = clear_face(P, tri, face_q, face_n)
         Jm, W = _body_weights(P, slot)
         prim = {"attributes": {"POSITION": add_acc(P.astype(np.float32), "VEC3", 5126),
                                "NORMAL": add_acc(N.astype(np.float32), "VEC3", 5126),

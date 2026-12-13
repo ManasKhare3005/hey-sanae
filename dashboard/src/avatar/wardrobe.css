@@ -1,0 +1,42 @@
+/* her wardrobe, on her own (touch) screen: big targets, soft cards over the room */
+#wardrobe-btn {
+  position: fixed; right: 18px; bottom: 18px; z-index: 20; width: 58px; height: 58px; border-radius: 50%;
+  border: none; background: rgba(255, 255, 255, 0.82); color: #3b3346; cursor: pointer;
+  box-shadow: 0 4px 16px rgba(30, 20, 40, 0.25); display: grid; place-items: center;
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+#wardrobe-btn:active { transform: scale(0.93); }
+#wardrobe-btn.on { background: #fff; color: #b0527a; }
+
+#wardrobe {
+  position: fixed; top: 14px; right: 14px; bottom: 88px; z-index: 19; width: min(560px, 52vw);
+  border-radius: 22px; background: rgba(252, 249, 247, 0.94); color: #2b2533;
+  box-shadow: 0 10px 40px rgba(30, 20, 40, 0.3); padding: 14px 18px 18px; box-sizing: border-box;
+  overflow-y: auto; font: 500 16px/1.3 "Segoe UI", system-ui, sans-serif;
+  opacity: 0; transform: translateX(24px); pointer-events: none; transition: opacity 0.2s ease, transform 0.2s ease;
+}
+#wardrobe.on { opacity: 1; transform: none; pointer-events: auto; }
+#wardrobe .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+#wardrobe .head span { font-size: 22px; font-weight: 600; letter-spacing: 0.2px; }
+#wardrobe .close {
+  width: 44px; height: 44px; border: none; border-radius: 50%; background: rgba(60, 40, 70, 0.08);
+  font-size: 26px; line-height: 1; color: #4a4152; cursor: pointer;
+}
+#wardrobe h3 { margin: 12px 2px 8px; font-size: 14px; font-weight: 600; text-transform: uppercase; letter-spacing: 1.2px; color: #8a7f92; }
+#wardrobe .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 12px; }
+#wardrobe .card {
+  border: 2px solid transparent; border-radius: 16px; background: #fff; padding: 6px 6px 8px; cursor: pointer;
+  box-shadow: 0 2px 8px rgba(30, 20, 40, 0.1); display: flex; flex-direction: column; align-items: center; gap: 6px;
+  font: inherit; color: inherit; transition: transform 0.12s ease, border-color 0.15s ease;
+}
+#wardrobe .card:active { transform: scale(0.96); }
+#wardrobe .card.worn { border-color: #d0709a; box-shadow: 0 0 0 3px rgba(208, 112, 154, 0.2); }
+#wardrobe .pic {
+  width: 100%; aspect-ratio: 1; border-radius: 11px; overflow: hidden; position: relative;
+  background: linear-gradient(160deg, #efe6f0, #e2d8e6); display: grid; place-items: center;
+}
+#wardrobe .pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; }
+#wardrobe .card.has-pic img { opacity: 1; }
+#wardrobe .card.has-pic .letter { display: none; }
+#wardrobe .letter { font-size: 40px; font-weight: 600; color: #a493ad; }
+#wardrobe .name { font-size: 15px; text-align: center; }
