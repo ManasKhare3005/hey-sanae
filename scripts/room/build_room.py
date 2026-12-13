@@ -17,7 +17,7 @@ from pathlib import Path
 
 import bmesh
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "models" / "room"
@@ -42,7 +42,9 @@ WIN_X, WIN_W, WIN_BOTTOM, WIN_TOP = 0.8, 0.95, 0.95, 1.72
 # the page can pan a little to keep her framed (camera.setViewOffset on the same crop).
 ROAM = {
     "cam_pos": (0.25, 1.32, 3.7), "cam_at": (0.25, 0.92, -1.0), "fov_y": 38.0, "pad": 1.2,
-    "sofa": (-1.15, -0.92, 1.6), "lamp": (-2.17, -1.22), "shelf": (2.3, 1.95), "plant": (-2.02, 0.05),
+    # sofa: centre x, width; window: centre x, width, bottom, top (bigger than the corner room's)
+    "sofa": (-1.15, 2.0), "lamp": (-2.2, -1.3), "shelf": 2.42, "plant": (2.62, -0.3), "tree": (-2.05, -0.12),
+    "window": (0.72, 1.4, 0.72, 1.97),
 }
 LAYOUT = "screen"
 OUT3D = ROOT / "dashboard" / "public" / "room3d"
@@ -278,6 +280,139 @@ def sky_world() -> dict:
 
 
 # ----- the room -----
+def cushion(name: str, lo: Vector, hi: Vector, mat, round_: float = 0.05, tilt: float = 0.0) -> bpy.types.Object:
+    """A soft upholstered block: bevelled, then smoothed (subdivision) so the edges are plump, not boxy.
+    tilt: lean back (radians, around the block's bottom back edge; Blender +y = toward the wall)."""
+    ob = box(name, lo, hi, mat)
+    bev = ob.modifiers.new("bevel", "BEVEL")
+    bev.width = round_
+    bev.segments = 2
+    sub = ob.modifiers.new("soft", "SUBSURF")
+    sub.levels = sub.render_levels = 2
+    for poly in ob.data.polygons:
+        poly.use_smooth = True
+    if tilt:
+        pivot = Vector(((lo.x + hi.x) / 2, hi.y, lo.z))
+        for v in ob.data.vertices:
+            v.co = pivot + Matrix.Rotation(tilt, 3, "X") @ (v.co - pivot)
+    return ob
+
+
+def sofa_modern(cx: float, width: float, colour=(0.42, 0.5, 0.4, 1)) -> list[bpy.types.Object]:
+    """Her sofa: a modern three-seater with soft cushions, against the back wall at x = cx (three.js),
+    seat 0.45 m high (her sitting clip expects a real seat height), wooden legs. Parented to Sofa_pivot so
+    room.json lists it as something to walk around."""
+    fabric = textured("sofa fabric", "rough_linen", 0.22, tint=colour, flat=0.6)
+    fb = fabric.node_tree.nodes["Principled BSDF"]
+    fb.inputs["Sheen Weight"].default_value = 0.6
+    fb.inputs["Sheen Tint"].default_value = (1, 1, 1, 1)
+    wood = plain("sofa legs", (0.16, 0.09, 0.05, 1), 0.45)
+    x0, x1 = cx - width / 2, cx + width / 2
+    back, front = WALL_Y - 0.03, WALL_Y - 0.95             # Blender y: distance toward the room is smaller
+    arm = 0.17
+    parts = []
+    # base box the cushions sit on, arms, back
+    parts.append(cushion("sofa_base", Vector((x0 + 0.01, front + 0.02, 0.13)), Vector((x1 - 0.01, back, 0.31)), fabric, 0.03))
+    parts.append(cushion("sofa_arm_l", Vector((x0, front, 0.13)), Vector((x0 + arm, back, 0.64)), fabric, 0.07))
+    parts.append(cushion("sofa_arm_r", Vector((x1 - arm, front, 0.13)), Vector((x1, back, 0.64)), fabric, 0.07))
+    parts.append(cushion("sofa_back", Vector((x0 + arm - 0.02, back - 0.2, 0.3)), Vector((x1 - arm + 0.02, back, 0.86)), fabric, 0.06))
+    # two seat cushions and two back cushions, a hair apart, back ones leaning back
+    inner0, inner1 = x0 + arm + 0.005, x1 - arm - 0.005
+    mid = (inner0 + inner1) / 2
+    for i, (a, c) in enumerate(((inner0, mid - 0.006), (mid + 0.006, inner1))):
+        parts.append(cushion(f"sofa_seat{i}", Vector((a, front + 0.005, 0.3)), Vector((c, back - 0.19, 0.455)), fabric, 0.06))
+        parts.append(cushion(f"sofa_backrest{i}", Vector((a + 0.01, back - 0.42, 0.45)), Vector((c - 0.01, back - 0.2, 0.9)),
+                             fabric, 0.09, tilt=math.radians(-12)))
+    # tapered legs, a little in from the corners
+    for lx in (x0 + 0.07, x1 - 0.07):
+        for ly in (front + 0.07, back - 0.07):
+            bpy.ops.mesh.primitive_cone_add(radius1=0.022, radius2=0.03, depth=0.13, location=(lx, ly, 0.065), vertices=16)
+            leg = bpy.context.object
+            leg.data.materials.append(wood)
+            parts.append(leg)
+    pivot = bpy.data.objects.new("Sofa_pivot", None)
+    bpy.context.collection.objects.link(pivot)
+    for o in parts:
+        o.parent = pivot
+    return parts
+
+
+def rug(cx: float, cz: float, w: float, d: float):
+    """A woven rug in front of the sofa: a terracotta border round a cream middle (three.js centre, size)."""
+    weave = textured("rug weave", "rough_linen", 0.1, tint=(0.66, 0.36, 0.22, 1), flat=0.45)
+    border = textured("rug border", "rough_linen", 0.1, tint=(0.88, 0.8, 0.66, 1), flat=0.45)
+    lo, hi = b(cx - w / 2, 0, cz + d / 2), b(cx + w / 2, 0.007, cz - d / 2)
+    box("rug_border", lo, hi, border, bevel=0.003)
+    m = 0.11
+    box("rug_middle", Vector((lo.x + m, lo.y + m, 0.0)), Vector((hi.x - m, hi.y - m, 0.009)), weave, bevel=0.002)
+
+
+def art_print(name: str, image: str, cx: float, cy: float, w: float, h: float, crop):
+    """A framed photo print on the back wall (three.js centre x, y; size), showing part of one of the sky
+    photos (crop = u0, v0, u1, v1 of the image): thin black frame, white mat."""
+    frame = plain("print frame", (0.03, 0.03, 0.03, 1), 0.35)
+    mat_w = plain("print mat", (0.92, 0.91, 0.88, 1), 0.8)
+    y = WALL_Y
+    box(f"{name}_frame", Vector((cx - w / 2, y - 0.025, cy - h / 2)), Vector((cx + w / 2, y, cy + h / 2)), frame, bevel=0.003)
+    box(f"{name}_mat", Vector((cx - w / 2 + 0.02, y - 0.027, cy - h / 2 + 0.02)), Vector((cx + w / 2 - 0.02, y - 0.025, cy + h / 2 - 0.02)), mat_w)
+    m = 0.06
+    x0, x1, z0, z1 = cx - w / 2 + m, cx + w / 2 - m, cy - h / 2 + m, cy + h / 2 - m
+    mesh = bpy.data.meshes.new(name)
+    yy = y - 0.028
+    mesh.from_pydata([(x0, yy, z0), (x1, yy, z0), (x1, yy, z1), (x0, yy, z1)], [], [(0, 1, 2, 3)])
+    u0, v0, u1, v1 = crop
+    uv = mesh.uv_layers.new()
+    for i, (u, v) in enumerate(((u0, v0), (u1, v0), (u1, v1), (u0, v1))):
+        uv.data[i].uv = (u, v)
+    photo = bpy.data.materials.new(f"{name} photo")
+    photo.use_nodes = True
+    nt = photo.node_tree
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = bpy.data.images.load(str(SKIES / image), check_existing=True)
+    bsdf = nt.nodes["Principled BSDF"]
+    bsdf.inputs["Roughness"].default_value = 0.6
+    nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    mesh.materials.append(photo)
+    ob = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(ob)
+
+
+def furnish_roam() -> list[bpy.types.Object]:
+    """Her room's furniture (--layout roam). Returns the sofa's objects (room.json reads its seat)."""
+    sx, sw = ROAM["sofa"]
+    sofa = sofa_modern(sx, sw)
+    seat_front = -(WALL_Y - 0.95)
+    import_model("throw_pillows_01", width=0.85, at=b(sx - 0.42, 0.45, -WALL_Y + 0.42))
+    rug(sx + 0.5, seat_front + 0.42, 2.3, 1.35)
+    # pictures above the sofa, a clock above the shelf
+    art_print("print_l", "golden_view.jpg", sx - 0.32, 1.42, 0.62, 0.44, (0.30, 0.42, 0.42, 0.55))
+    art_print("print_r", "day_view.jpg", sx + 0.36, 1.42, 0.34, 0.44, (0.55, 0.40, 0.62, 0.56))
+    shx = ROAM["shelf"]
+    import_model("wall_clock", width=0.3, at=b(shx, 1.82, -WALL_Y + 0.03))
+    # the cube shelf with things in it
+    shelf = import_model("wooden_display_shelves_01", height=1.5, at=b(shx, 0, -WALL_Y + 0.2), turn=90)
+    cols = [shx - 0.33, shx, shx + 0.33]
+    levels = [z for z in top_surfaces(shelf, shx - 0.33, WALL_Y - 0.18) if 0.3 < z < 1.6]
+    things = [("book_encyclopedia_set_01", "width", 0.26, 0), ("potted_plant_04", "height", 0.22, 1), ("standing_picture_frame_02", "height", 0.24, 2),
+              ("ceramic_vase_03", "height", 0.27, 0), ("book_encyclopedia_set_01", "width", 0.26, 2), ("wicker_basket_01", "width", 0.26, 1)]
+    for i, (name, how, size, col) in enumerate(things):
+        if i // 2 + 0 < len(levels):
+            lvl = levels[min(len(levels) - 1, i // 2)]
+            kw = {how: size}
+            import_model(name, at=Vector((cols[col], WALL_Y - 0.2, lvl)), turn=(i * 7) % 15 - 7, **kw)
+    # plants: a little tree in the corner by the sofa, a big leafy one by the shelf
+    tx, tz = ROAM["tree"]
+    import_model("potted_plant_01", height=1.45, at=b(tx, 0, tz), turn=30)
+    px, pz = ROAM["plant"]
+    import_model("potted_plant_02", height=0.95, at=b(px, 0, pz), turn=20)
+    # her blanket basket at the sofa's end
+    basket = import_model("wicker_basket_02", width=0.5, at=b(sx + sw / 2 + 0.24, 0, -WALL_Y + 0.4), turn=-10)
+    for o in basket:                                       # just the basket, its lid off and away
+        if "lid" in o.name:
+            bpy.data.objects.remove(o, do_unlink=True)
+    return sofa
+
+
 def build():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     plaster = textured("plaster", "painted_plaster_wall", 1.6, tint=(0.9, 0.84, 0.75, 1), flat=0.55)
@@ -362,27 +497,31 @@ def build():
     # curtains: beside the window (outside the casing), in front of the stool, ending under the apron
     rail = WIN_TOP + cw + 0.085
     cy = WALL_Y - 0.17
-    rod(wx0 - cw - 0.55, wx1 + cw + 0.55, cy, rail, brass)
+    cwid = 0.32 if LAYOUT == "roam" else 0.5            # curtain width (her room: a bigger window, slimmer curtains)
+    rod(wx0 - cw - cwid - 0.05, wx1 + cw + cwid + 0.05, cy, rail, brass)
     hem = sill_top - 0.17
-    curtain("curtain_l", wx0 - cw - 0.5, wx0 - cw - 0.01, hem, rail - 0.015, cy + 0.01, linen, seed=3)
-    curtain("curtain_r", wx1 + cw + 0.01, wx1 + cw + 0.5, hem, rail - 0.015, cy + 0.01, linen, seed=8)
+    curtain("curtain_l", wx0 - cw - cwid, wx0 - cw - 0.01, hem, rail - 0.015, cy + 0.01, linen, seed=3)
+    curtain("curtain_r", wx1 + cw + 0.01, wx1 + cw + cwid, hem, rail - 0.015, cy + 0.01, linen, seed=8)
     # furniture (positions in three.js x; Blender y = distance from the wall)
     roam = LAYOUT == "roam"
-    sx, sz, sw = ROAM["sofa"] if roam else (0.45, -WALL_Y + 0.6, 1.72)
-    sofa = import_model("Sofa_01", width=sw, at=b(sx, 0, sz))
-    import_model("throw_pillows_01", width=0.9 * sw / 1.72, at=b(sx - 0.4 * sw / 1.72, 0.42, sz - 0.02))
-    px, pz = ROAM["plant"] if roam else (1.85, -WALL_Y + 0.42)
-    import_model("potted_plant_02", height=1.0, at=b(px, 0, pz), turn=20)
-    shx = ROAM["shelf"][0] if roam else -1.0
-    shelf = import_model("Shelf_01", height=ROAM["shelf"][1] if roam else 2.0, at=b(shx, 0, -WALL_Y + 0.17))
-    levels = [z for z in top_surfaces(shelf, shx + 0.25, WALL_Y - 0.15) if 0.4 < z < 1.95]
-    if levels:
-        import_model("book_encyclopedia_set_01", width=0.42, at=Vector((shx + 0.2, WALL_Y - 0.15, levels[0])))
-    if len(levels) > 1:
-        import_model("ceramic_vase_03", height=0.3, at=Vector((shx + 0.38, WALL_Y - 0.15, levels[1])))
-        import_model("potted_plant_04", height=0.24, at=Vector((shx + 0.05, WALL_Y - 0.15, levels[1])))
-    if len(levels) > 2:
-        import_model("book_encyclopedia_set_01", width=0.4, at=Vector((shx + 0.25, WALL_Y - 0.15, levels[2])), turn=4)
+    if roam:
+        sofa = furnish_roam()
+    else:
+        sx, sz, sw = (0.45, -WALL_Y + 0.6, 1.72)
+        sofa = import_model("Sofa_01", width=sw, at=b(sx, 0, sz))
+        import_model("throw_pillows_01", width=0.9 * sw / 1.72, at=b(sx - 0.4 * sw / 1.72, 0.42, sz - 0.02))
+        px, pz = (1.85, -WALL_Y + 0.42)
+        import_model("potted_plant_02", height=1.0, at=b(px, 0, pz), turn=20)
+        shx = -1.0
+        shelf = import_model("Shelf_01", height=2.0, at=b(shx, 0, -WALL_Y + 0.17))
+        levels = [z for z in top_surfaces(shelf, shx + 0.25, WALL_Y - 0.15) if 0.4 < z < 1.95]
+        if levels:
+            import_model("book_encyclopedia_set_01", width=0.42, at=Vector((shx + 0.2, WALL_Y - 0.15, levels[0])))
+        if len(levels) > 1:
+            import_model("ceramic_vase_03", height=0.3, at=Vector((shx + 0.38, WALL_Y - 0.15, levels[1])))
+            import_model("potted_plant_04", height=0.24, at=Vector((shx + 0.05, WALL_Y - 0.15, levels[1])))
+        if len(levels) > 2:
+            import_model("book_encyclopedia_set_01", width=0.4, at=Vector((shx + 0.25, WALL_Y - 0.15, levels[2])), turn=4)
     # a floor lamp between the shelf and the sofa: the shade glows when it's on
     metal = plain("lamp metal", (0.06, 0.055, 0.05, 1), 0.3)
     metal.node_tree.nodes["Principled BSDF"].inputs["Metallic"].default_value = 0.8
@@ -565,12 +704,12 @@ def write_room_json(parts, size):
         hit, loc, *_ = bpy.context.scene.ray_cast(deps, b(x, y, z), Vector((0, 1, 0)))
         return -loc.y if hit else None
 
-    seat_y = down(sx, sz + 0.05) or 0.45
-    front = toward_back(sx, seat_y - 0.08, hi.z + 0.3) or hi.z
-    back = toward_back(sx, seat_y + 0.25, hi.z + 0.3) or lo.z
+    seat_y = down(sx - 0.3, sz + 0.05) or 0.45      # on a cushion, not the gap between two
+    front = toward_back(sx - 0.3, seat_y - 0.08, hi.z + 0.3) or hi.z
+    back = toward_back(sx - 0.3, seat_y + 0.25, hi.z + 0.3) or lo.z
     obstacles = []
     for o in bpy.data.objects:
-        if o.name.endswith("_pivot") and not o.name.startswith(("book", "ceramic", "potted_plant_04", "throw")):
+        if o.name.endswith("_pivot") and not o.name.startswith(("book", "ceramic", "potted_plant_04", "throw", "hanging", "wall_clock", "standing", "wicker_basket_01")):
             kids = [c for c in o.children_recursive if c.type == "MESH"]
             if kids:
                 a, c = bounds3(kids)
@@ -634,8 +773,10 @@ def main():
     p.add_argument("--gpu", action="store_true", help="render on the NVIDIA card (OptiX/CUDA) if there is one")
     p.add_argument("--layout", default="screen", choices=["screen", "roam"], help="roam: the room she walks around in")
     a = p.parse_args(argv)
-    global LAYOUT
+    global LAYOUT, WIN_X, WIN_W, WIN_BOTTOM, WIN_TOP
     LAYOUT = a.layout
+    if LAYOUT == "roam":
+        WIN_X, WIN_W, WIN_BOTTOM, WIN_TOP = ROAM["window"]
     render([t for t in a.times.split(",") if t in TIMES], a.samples, a.blend, a.scale, a.gpu)
 
 

@@ -42,6 +42,9 @@ export class Motion {
   extraW = 0;
   /** use the clip's fingers too (off: Behaviour's relaxed hands) */
   fingers = false;
+  /** the clip only moves her upper body; legs and hips keep her own straight stance (the library's
+   *  standing clips stand wide and bow-legged on her) */
+  upperOnly = false;
   /** finished a one-shot clip (held on its last frame) */
   done = false;
 
@@ -83,6 +86,7 @@ export class Motion {
     this.dir = opts.dir ?? 1;
     this.rate = opts.rate ?? 1;
     this.time = opts.at ?? (this.dir === 1 ? 0 : c.length);
+    this.upperOnly = UPPER_ONLY.has(name);
     this.fade = 0;
     this.fadeLen = opts.fade ?? 0.35;
     this.done = false;
@@ -148,6 +152,11 @@ export class Motion {
     const u = f - Math.floor(f);
     for (const [name, track] of Object.entries(c.bones)) {
       if (FINGER.test(name) && !this.fingers) continue;          // the library's hands are tight fists: hers stay relaxed
+      if (this.upperOnly && LEGS.test(name)) {                   // her own legs: straight, under her
+        const n = h.getNormalizedBoneNode(name as never);
+        if (n) { const from = this.from.get(name); if (from && w < 1) n.quaternion.slerpQuaternions(from, q0.identity(), w); else n.quaternion.identity(); }
+        continue;
+      }
       const n = h.getNormalizedBoneNode(name as never);
       if (!n) continue;
       const a = track[i0], b = track[i1];
@@ -168,7 +177,9 @@ export class Motion {
       }
     }
     const hips = h.getNormalizedBoneNode("hips");
-    if (hips) {
+    if (hips && this.upperOnly) {
+      if (w < 1) hips.position.lerpVectors(this.fromHips, this.restHips, w); else hips.position.copy(this.restHips);
+    } else if (hips) {
       const a = c.hips[i0], b = c.hips[i1];
       const k = this.hipsHeight;
       const target = new THREE.Vector3(
@@ -194,4 +205,8 @@ export class Motion {
 }
 
 const FINGER = /(Thumb|Index|Middle|Ring|Little)/;
+const LEGS = /^(hips|(left|right)(UpperLeg|LowerLeg|Foot|Toes))$/;
+/** standing clips whose legs we don't use */
+const UPPER_ONLY = new Set(["idle", "idle_talk", "fold_arms", "phone", "yes", "no", "drink", "rail_call"]);
+const q0 = new THREE.Quaternion();
 const smooth = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));

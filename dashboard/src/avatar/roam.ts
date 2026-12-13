@@ -212,17 +212,28 @@ export class Roamer {
   constructor(private vrm: VRM, private motion: Motion, readonly meta: RoomMeta) {
     const m = meta;
     this.boxes = m.obstacles.map((o) => ({ ...o, x0: o.x0 - RADIUS, z0: o.z0 - RADIUS, x1: o.x1 + RADIUS, z1: o.z1 + RADIUS }));
-    const sofaFront = m.sofa.front_z + 0.3;
+    // her seat: the right-hand cushion (the pillows are on the left); she stands with her heels at the seat's
+    // front edge and the sitting clip lowers her hips back onto it, so her feet never slide
+    const seatX = m.sofa.x + (m.sofa.x1 - m.sofa.x0) * 0.2;
+    const near = (prefix: string, fallback: { x: number; z: number; yaw: number }) => {
+      const o = m.obstacles.find((b) => b.name.startsWith(prefix));
+      if (!o) return fallback;
+      const cx = (o.x0 + o.x1) / 2, cz = (o.z0 + o.z1) / 2;
+      const dx = 0.2 - cx, dz = 0.3 - cz, d = Math.hypot(dx, dz) || 1;   // from it toward the middle of the room
+      const reach = Math.max(o.x1 - o.x0, o.z1 - o.z0) / 2 + 0.38;
+      const x = cx + (dx / d) * reach, z = cz + (dz / d) * reach;
+      return { x, z, yaw: Math.atan2(cx - x, cz - z) };
+    };
     this.spots = {
       front: { x: m.camera.pos[0] + 0.05, z: 0.25, yaw: 0 },
-      window: { x: m.window.x, z: m.window.sill_z + 0.42, yaw: Math.PI },
-      sofa: { x: m.sofa.x + 0.25, z: sofaFront + RADIUS, yaw: 0 },
-      shelf: { x: (m.obstacles.find((o) => o.name.startsWith("Shelf"))?.x0 ?? 2) + 0.3, z: m.walls.back_z + 0.75, yaw: Math.PI * 0.85 },
+      window: { x: m.window.x, z: m.window.sill_z + 0.5, yaw: Math.PI },
+      sofa: { x: seatX, z: m.sofa.front_z + 0.04, yaw: 0 },
+      shelf: near("wooden_display_shelves", near("Shelf", { x: 2, z: -0.7, yaw: Math.PI * 0.85 })),
       middle: { x: 0.1, z: 0.0, yaw: 0.3 },
-      plant: { x: -1.25, z: 0.55, yaw: -1.9 },
+      plant: near("potted_plant_02", { x: -1.25, z: 0.55, yaw: -1.9 }),
       away: { x: m.walls.x1 - 0.3, z: 1.6, yaw: Math.PI / 2 },   // by the right wall, out of the picture (changing clothes)
     };
-    this.seat = { x: m.sofa.x + 0.25, z: (m.sofa.front_z + m.sofa.back_z) / 2 + 0.05, y: m.sofa.seat_y };
+    this.seat = { x: seatX, z: (m.sofa.front_z + m.sofa.back_z) / 2, y: m.sofa.seat_y };
     this.pos = { x: this.spots.front.x, z: this.spots.front.z };
     vrm.scene.rotation.y = vrm.meta?.metaVersion === "1" ? 0 : Math.PI;   // the body group turns her
     this.body.add(vrm.scene);
@@ -232,7 +243,7 @@ export class Roamer {
 
   /** Preload what she needs to move. */
   async ready() {
-    await Promise.all(["idle", "walk", "sit_down", "sit_idle", "sit_talk", "sit_up", "lie_to_idle", "rail", "fold_arms", "idle_talk"]
+    await Promise.all(["idle", "walk", "sit_down", "sit_idle", "sit_talk", "sit_up", "lie_to_idle", "fold_arms", "idle_talk"]
       .map((n) => this.motion.load(n)));
   }
 
@@ -258,7 +269,10 @@ export class Roamer {
   goTo(place: Place, then?: () => void) {
     const go = () => {
       const s = this.spots[place];
-      this.path = this.route(this.pos, s);
+      if (place === "sofa") {                    // round the furniture to just in front of it, then the last steps
+        const before = { x: s.x, z: s.z + 0.5 };
+        this.path = [...this.route(this.pos, before), { x: s.x, z: s.z }];
+      } else this.path = this.route(this.pos, s);
       this.place = null;
       this.faceAt = s.yaw;
       this.then = () => { this.place = place; then?.(); };
@@ -281,7 +295,6 @@ export class Roamer {
       this.then = () => this.getUp(then);
     } else if (this.state === "lean") {
       this.state = "stand";
-      this.motion.play("idle", { fade: 0.5 });
       then();
     } else then();
   }
@@ -310,8 +323,8 @@ export class Roamer {
   /** Lean on the window sill and look out. */
   leanAtWindow(then?: () => void) {
     this.goTo("window", () => {
-      this.state = "lean";
-      this.motion.play("rail", { fade: 0.6 });
+      this.state = "lean";                       // standing at the window, looking out (her own stance)
+      this.motion.stop(0.5);
       then?.();
     });
   }
@@ -322,6 +335,7 @@ export class Roamer {
     this.faceAt = yaw;
     this.state = "turn";
     this.then = then ?? null;
+    if (Math.abs(angle(yaw - this.yaw)) > 0.25) this.motion.play("walk", { fade: 0.25, rate: 0.6 });   // little steps round
   }
 
   /** Stand still with Behaviour's own idle (talking hands, gestures). */
@@ -390,7 +404,11 @@ export class Roamer {
         if (d > 1e-4) { this.pos.x += (dx / d) * step; this.pos.z += (dz / d) * step; }
         if (d - step < 0.02) {
           this.path.shift();
-          if (!this.path.length) { this.state = "turn"; m.rate = 1; m.play("idle", { fade: 0.35 }); }
+          if (!this.path.length) {
+            this.state = "turn";
+            const left = Math.abs(angle((this.faceAt ?? this.yaw) - this.yaw));
+            if (left > 0.25) m.rate = 0.6; else { m.rate = 1; m.stop(0.35); }
+          }
         }
         break;
       }
@@ -398,31 +416,28 @@ export class Roamer {
         const goal = this.faceAt ?? this.yaw;
         const off = angle(goal - this.yaw);
         this.yaw += THREE.MathUtils.clamp(off, -2.4 * dt, 2.4 * dt);
-        if (Math.abs(off) < 0.03) { this.yaw = goal; this.state = "stand"; this.faceAt = null; this.finish(); }
+        if (Math.abs(off) < 0.03) {
+          this.yaw = goal; this.state = "stand"; this.faceAt = null;
+          if (m.name === "walk") { m.rate = 1; m.stop(0.3); }    // her own stance
+          this.finish();
+        }
         break;
       }
       case "sitting_down": {
         // back onto the seat while the clip lowers her: the hips land a little above the cushion
+        // feet stay where they are; the clip lowers her hips back onto the cushion. If the seat is a bit
+        // higher or lower than the clip's chair, her whole body follows a little
         const p = m.progress;
-        const s = this.spots.sofa;
         const end = m.hipsAt("sit_down", m.length("sit_down"));
-        const drop = end ? this.seat.y + 0.1 - end.y : 0;
-        const k = smooth(Math.min(1, p * 1.15));
-        this.pos.x = s.x + (this.seat.x - s.x) * k;
-        this.pos.z = s.z + (this.seat.z - s.z) * k;
-        this.rootY = Math.max(0, drop) * k;
+        const drop = end ? THREE.MathUtils.clamp(this.seat.y + 0.09 - end.y, -0.05, 0.08) : 0;
+        this.rootY = drop * smooth(Math.min(1, p * 1.15));
         this.sitY = this.rootY;
         if (m.done) { this.state = "sit"; m.play("sit_idle", { fade: 0.3 }); this.finish(); }
         break;
       }
       case "standing_up": {
-        const p = m.progress;
-        const s = this.spots.sofa;
-        const k = smooth(p);
-        this.pos.x = this.seat.x + (s.x - this.seat.x) * k;
-        this.pos.z = this.seat.z + (s.z - this.seat.z) * k;
-        this.rootY *= 1 - Math.min(1, dt * 6);
-        if (m.done) { this.rootY = 0; this.state = "stand"; m.play("idle", { fade: 0.3 }); this.finish(); }
+        this.rootY *= 1 - Math.min(1, dt * 3);
+        if (m.done) { this.rootY = 0; this.state = "stand"; m.stop(0.4); this.finish(); }
         break;
       }
       case "lying_down":
@@ -435,8 +450,9 @@ export class Roamer {
         m.extra = LIE_BEND;                      // knees up, so she fits on the sofa
         m.extraW = lying;
         this.yaw = lerpAngle(0, LIE.yaw, lying);
-        this.pos.x = this.seat.x + (L.x - this.seat.x) * lying;
-        this.pos.z = this.seat.z + (L.z - this.seat.z) * lying;
+        const S = this.spots.sofa;
+        this.pos.x = S.x + (L.x - S.x) * lying;
+        this.pos.z = S.z + (L.z - S.z) * lying;
         this.rootY = this.sitY + (L.y - this.sitY) * lying;
         if (this.lieT >= 1) {
           if (!down) m.extraW = 0;

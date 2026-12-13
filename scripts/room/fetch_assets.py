@@ -14,7 +14,9 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "models" / "room"
 UA = {"User-Agent": "sanae-room-builder"}
 MODELS = ["Sofa_01", "throw_pillows_01", "potted_plant_04", "potted_plant_02", "Shelf_01", "decorative_book_set_01",
-          "ceramic_vase_03", "side_table_01", "hanging_picture_frame_02", "book_encyclopedia_set_01"]
+          "ceramic_vase_03", "side_table_01", "hanging_picture_frame_02", "book_encyclopedia_set_01",
+          "wooden_display_shelves_01", "potted_plant_01", "wicker_basket_02", "hanging_picture_frame_03", "wall_clock",
+          "standing_picture_frame_02", "wicker_basket_01"]
 TEXTURES = ["painted_plaster_wall", "wood_floor", "rough_linen"]
 RES = "2k"
 # the view out of the window by time of day: arid places like Tempe (2k HDR lights the room; the

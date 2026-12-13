@@ -151,7 +151,7 @@ function startRoaming() {
   const sc = sun.shadow.camera;
   sc.left = -1.1; sc.right = 1.1; sc.top = 1.3; sc.bottom = -1.3; sc.near = 0.1; sc.far = 12;
   sc.updateProjectionMatrix();
-  roamer.ready().then(() => motion?.play("idle", { fade: 0.6 }));
+  roamer.ready();                                // she stands in her own pose until she goes somewhere
   if (ROAM === "1" && params.get("mind") !== "1") return;      // checks drive her by hand
   const r = roamer, v = vrm, m = motion, b = behaviour!;
   const refresh = () => api()?.weather?.().then((w) => { weatherNow = w; }).catch(() => {});
