@@ -78,8 +78,8 @@ def _load(path: Path):
     g, blob = read_glb(path.read_bytes())
     views = [blob[v.get("byteOffset", 0):v.get("byteOffset", 0) + v["byteLength"]] for v in g["bufferViews"]]
     arr, _, _ = refine.buffers(g, views)
-    node = next(n for n in g["nodes"] if "mesh" in n and "skin" in n)
-    names = [g["nodes"][j]["name"] for j in g["skins"][node["skin"]]["joints"]]
+    node = next(n for n in g["nodes"] if "mesh" in n)                 # styles built from locks have no skin
+    names = [g["nodes"][j]["name"] for j in g["skins"][node["skin"]]["joints"]] if "skin" in node else []
     Ps, Ns, UVs, Ts, Js, Ws, base = [], [], [], [], [], [], 0
     for p in g["meshes"][node["mesh"]]["primitives"]:
         a = p["attributes"]
@@ -87,7 +87,10 @@ def _load(path: Path):
         P[:, [0, 2]] *= -1                              # Blender's VRM import faced her the other way
         N[:, [0, 2]] *= -1
         Ps.append(P); Ns.append(N); UVs.append(arr(a["TEXCOORD_0"]))
-        Js.append(arr(a["JOINTS_0"]).astype(int)); Ws.append(arr(a["WEIGHTS_0"]))
+        if "JOINTS_0" in a:
+            Js.append(arr(a["JOINTS_0"]).astype(int)); Ws.append(arr(a["WEIGHTS_0"]))
+        else:
+            Js.append(np.zeros((len(P), 4), int)); Ws.append(np.tile([1.0, 0, 0, 0], (len(P), 1)))
         Ts.append(arr(p["indices"]).reshape(-1, 3) + base)
         base += len(P)
     return (np.concatenate(Ps), np.concatenate(Ns), np.concatenate(UVs), np.concatenate(Ts),

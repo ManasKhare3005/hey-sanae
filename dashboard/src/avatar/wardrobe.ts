@@ -14,7 +14,9 @@ export type Kind = "hair" | "outfit";
 const DEFAULT: Record<Kind, string> = { hair: "long", outfit: "varsity" };
 const PREFIX: Record<Kind, string> = { hair: "Hairstyle_", outfit: "Outfit_" };
 const LABEL: Record<string, string> = {
-  "hair:long": "Long (anime)", "hair:smooth": "Smooth", "outfit:varsity": "Varsity jacket",
+  "hair:long": "Long (anime)", "hair:smooth": "Smooth", "hair:half_up": "Half-up", "hair:bun": "Messy bun",
+  "hair:bob_braid": "Bob + braid", "hair:ponytail": "High ponytail", "hair:long_ponytail": "Long ponytail",
+  "outfit:varsity": "Varsity jacket",
 };
 // the clothes she was built with (outfit "varsity"): parts of her body mesh, by material
 const BUILT_IN = /^Sanae_(Jacket|Skirt)/;
