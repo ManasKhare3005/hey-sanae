@@ -18,6 +18,7 @@ from .config import resolve_path
 log = logging.getLogger(__name__)
 SR = 16000
 SURE_MARGIN = 0.04       # this far above the threshold it's surely the user (their low is ~0.46)
+QUIET_FLOOR = 0.15          # in a conversation with nothing playing: below this it's surely someone else
 CHAT_THRESHOLD = 0.32    # mid-conversation replies: measured user 0.38-0.54 on short lines, videos 0.19-0.28
 
 
@@ -66,14 +67,22 @@ class VoiceID:
         log.info("voice ID: similarity %.2f (threshold %.2f)", s, self.threshold)
         return s >= self.threshold
 
-    def in_conversation(self, audio: np.ndarray) -> bool | None:
+    def in_conversation(self, audio: np.ndarray, media_playing=None) -> bool | None:
         """A reply without the wake word, right after she spoke: only clearly-someone-else is turned
-        away (short replies like "can you show me?" score lower than full commands)."""
+        away (short replies like "can you show me?" score lower than full commands). Short replies
+        ("Yeah.", "How are you feeling?") scored 0.24-0.32, so when nothing is playing on the laptop
+        (no video or music that could be talking) only a score under QUIET_FLOOR turns it away;
+        `media_playing()` is asked only for a reply under the threshold."""
         s = self.score(audio)
         if s is None:
             return None
         log.info("voice ID (conversation): similarity %.2f (threshold %.2f)", s, self.chat_threshold)
-        return s >= self.chat_threshold
+        if s >= self.chat_threshold:
+            return True
+        if s >= QUIET_FLOOR and media_playing is not None and not media_playing():
+            log.info("voice ID (conversation): nothing playing on the laptop, so it's you")
+            return True
+        return False
 
     def judge(self, audio: np.ndarray) -> tuple[bool | None, str]:
         """(is_owner, heard): heard is "you" (clearly the user), "unsure" (just over the threshold,

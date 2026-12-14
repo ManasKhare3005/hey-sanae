@@ -421,7 +421,10 @@ def build(cfg, confirm, on_event, bus=None, approvals=None):
         # calls with her persona prompt are her speaking and stay with Claude
         ctx.mind.voice_prefix = agent._system()["content"][:200]
         ctx.mind.background_ok = lambda: not ctx.models_asleep and not (ctx.gpu_guard is not None and ctx.gpu_guard.busy)
-    conversation.start(busy=lambda: agent.busy or photo_coming(ctx))
+    # not mid-conversation either (listening for your reply, or speaking): a summary on the bigger
+    # model then crowded the GPU and her voice paused for seconds
+    talking = lambda: ((getattr(getattr(ctx, "bus", None), "state", None) or {}).get("stage") or {}).get("stage")         in ("listening to command", "speaking", "thinking")
+    conversation.start(busy=lambda: agent.busy or photo_coming(ctx) or talking())
     return ctx, llm, agent
 
 
@@ -1574,7 +1577,13 @@ def run_voice(cfg, verbose: bool, tray: bool = False):
         last = heard_audio["last"]
         if voice_id is None or last is None:
             return True
-        owner = voice_id.in_conversation(last)
+        def media_playing() -> bool:
+            from .music import now_playing
+
+            t = now_playing()
+            return bool(t and t.playing)
+
+        owner = voice_id.in_conversation(last, media_playing=media_playing)
         if owner is False:
             log.info("conversation mode: not your voice, back to the wake word")
             print("🙉 That wasn't your voice; say the wake word if it was for me.")

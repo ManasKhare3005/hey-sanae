@@ -3637,6 +3637,15 @@ def test_voice_id_is_gentler_mid_conversation():
     assert v.in_conversation(np.zeros(10)) is True and v.is_owner(np.zeros(10)) is False
     v.score = lambda audio: 0.28                                                # a YouTube video
     assert v.in_conversation(np.zeros(10)) is False
+    # short replies ("Yeah." 0.24) count when nothing is playing; a playing video keeps the strict bar
+    v.score = lambda audio: 0.24
+    assert v.in_conversation(np.zeros(10), media_playing=lambda: False) is True
+    assert v.in_conversation(np.zeros(10), media_playing=lambda: True) is False
+    v.score = lambda audio: 0.10                                                # surely someone else
+    assert v.in_conversation(np.zeros(10), media_playing=lambda: False) is False
+    asked = []
+    v.score = lambda audio: 0.5                                                 # over the bar: no media check
+    assert v.in_conversation(np.zeros(10), media_playing=lambda: asked.append(1)) is True and not asked
 
 
 # ----- hearing and sounding human: tone of voice, end of turn, expressive voice -----
