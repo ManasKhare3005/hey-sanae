@@ -59,14 +59,22 @@ def generate(text: str, ref: str, ref_text: str, temperature: float):
 
 def load(model_name: str, warm_ref: str, warm_text: str):
     try:
+        t0 = time.time()
         from faster_qwen3_tts import FasterQwen3TTS
 
         t = time.time()
         STATE["model"] = FasterQwen3TTS.from_pretrained(model_name)
+        t1 = time.time()
+        # Capture the CUDA graphs with a short simulated prompt first (they don't depend on its length):
+        # left to the first line, the library warms up with the whole reference prompt, 12 s vs 2 s here
+        warmup = getattr(STATE["model"], "warmup", None)
+        if warmup is not None:
+            warmup(100)
         if warm_ref and os.path.exists(warm_ref):
             generate("Okay.", warm_ref, warm_text, 0.7)          # the first line captures the CUDA graphs
         STATE["ready"] = True
-        log(f"ready ({model_name}, {time.time() - t:.1f} s)")
+        log(f"ready ({model_name}, {time.time() - t:.1f} s: import {t - t0:.1f} s, weights {t1 - t:.1f} s, "
+            f"warm-up {time.time() - t1:.1f} s)")
     except Exception as exc:                                     # the client falls back to Piper
         STATE["error"] = f"{type(exc).__name__}: {exc}"
         log(f"load failed: {STATE['error']}")

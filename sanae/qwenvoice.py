@@ -175,7 +175,9 @@ class VoiceProcess:
             path = resolve_path(self.log_path)
             path.parent.mkdir(parents=True, exist_ok=True)
             out = open(path, "a", encoding="utf-8")
-            env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True"}
+            # offline: the model is on disk already; asking Hugging Face for updates cost ~7 s per load
+            env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
+                   "HF_HUB_OFFLINE": "1"}
             env.pop("PYTHONPATH", None)
             flags = 0x08000000 if os.name == "nt" else 0          # CREATE_NO_WINDOW
             self.proc = subprocess.Popen(

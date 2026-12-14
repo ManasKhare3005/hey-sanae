@@ -195,6 +195,10 @@ class Context:
             release = getattr(self.speaker, "release_gpu", None)       # her GPU voice unloads too
             if release is not None:
                 release()
+        if changed and not value and getattr(self, "speaker", None) is not None:
+            warm = getattr(self.speaker, "warm_voice", None)           # awake: her voice loads again
+            if warm is not None:
+                warm()
 
 
 def setup_logging(cfg, verbose: bool):
@@ -949,6 +953,9 @@ def start_gpu_guard(cfg, ctx, bus):
 
     def on_free(usage):
         bus.publish("gpu_guard", {"busy": False, "mb": usage.mb})
+        warm = getattr(getattr(ctx, "speaker", None), "warm_voice", None)
+        if warm is not None and not ctx.models_asleep:
+            warm()                            # her voice back now, not 10 s into her first reply
 
     return GpuGuard(on_busy, on_free, busy_mb=int(gg.get("busy_mb", 1500)),
                     busy_util=float(gg.get("busy_util", 35)), every_s=float(gg.get("check_every_s", 5))).start()
@@ -1363,6 +1370,7 @@ def run_voice(cfg, verbose: bool, tray: bool = False):
         if a.chime and not quiet:
             threading.Thread(target=ring, daemon=True).start()
         stt.warm()                             # the GPU copy of Whisper loads while you talk
+        speaker.warm_voice()                   # and her voice, if a game or "go to sleep" unloaded it
         beat.set("listening to command")
 
         def transcribe(audio):                 # keep the recording: voice ID checks who said it

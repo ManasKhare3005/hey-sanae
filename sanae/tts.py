@@ -599,6 +599,15 @@ class Speaker:
         wait = getattr(self.piper, "wait_ready", None)
         return bool(wait(timeout)) if wait is not None else True
 
+    def warm_voice(self):
+        """Start loading her GPU voice now (no-op if loaded, loading, or the GPU isn't hers to use)."""
+        warm = getattr(self.piper, "warm", None)
+        if warm is not None:
+            try:
+                warm()
+            except Exception as exc:
+                log.debug("voice warm-up failed: %s", exc)
+
     def release_gpu(self):
         """The GPU is needed elsewhere: her GPU voice unloads (Piper speaks meanwhile)."""
         release = getattr(self.piper, "release", None)
