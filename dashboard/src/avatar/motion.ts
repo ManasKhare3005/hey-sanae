@@ -45,6 +45,7 @@ export class Motion {
   /** the clip only moves her upper body; legs and hips keep her own straight stance (the library's
    *  standing clips stand wide and bow-legged on her) */
   upperOnly = false;
+  private settled = true;                                   // no clip and fully faded back
   /** finished a one-shot clip (held on its last frame) */
   done = false;
 
@@ -100,6 +101,7 @@ export class Motion {
     this.snapshot();
     this.clip = null;
     this.name = null;
+    this.settled = false;
     this.fade = 0;
     this.fadeLen = fade;
   }
@@ -131,12 +133,16 @@ export class Motion {
     this.fade = Math.min(this.fadeLen, this.fade + dt);
     const w = this.fadeLen > 0 ? smooth(this.fade / this.fadeLen) : 1;
     if (!c) {
-      // fading back to Behaviour: blend the old pose into what Behaviour just set
-      if (w >= 1) return;
+      // fading back to Behaviour: blend the old pose into what Behaviour just set. Behaviour never poses
+      // her legs or hips, so those go back to her straight rest stance (else she froze mid-stride)
+      if (this.settled) return;
       for (const [name, from] of this.from) {
         const n = h.getNormalizedBoneNode(name as never);
-        if (n) n.quaternion.slerpQuaternions(from, n.quaternion.clone(), w);
+        if (!n) continue;
+        const target = LEGS.test(name) ? q0.identity() : n.quaternion.clone();
+        n.quaternion.slerpQuaternions(from, target, w);
       }
+      if (w >= 1) this.settled = true;
       const hips = h.getNormalizedBoneNode("hips");
       if (hips) hips.position.lerpVectors(this.fromHips, this.restHips, w);
       return;
