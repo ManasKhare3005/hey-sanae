@@ -1,6 +1,7 @@
 """Outfits for Sanae's VRoid 1.0 model, borrowed from other VRoid models (VRoid Hub, alterations allowed).
 
     .venv/Scripts/python scripts/sanae3d/outfits_v2.py            # base + every outfit -> sanae-v2.vrm
+    (then: cd dashboard && npm run build, and scripts/wardrobe_thumbs.py for the wardrobe's picture cards)
 
 Each donor's clothes AND its body skin move onto Sanae (the donor deleted the skin its clothes hide, and
 legwear such as tights is painted on the body texture, so the skin belongs to the outfit). Wearing an
