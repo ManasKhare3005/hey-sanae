@@ -188,6 +188,65 @@ def joint_map(donor: Model, her: Model) -> np.ndarray:
     return np.array([to_her(n) for n in donor.joints], np.uint16)
 
 
+SKIRT_BONES = ("Skirt",)          # donors' skirt / coat-tail spring bones (she has none to carry them)
+LEG_BONES = ("Hips", "UpperLeg", "LowerLeg", "Foot", "Spine")
+
+
+def drape_weights(pos: np.ndarray, tris: np.ndarray, J: np.ndarray, W: np.ndarray, donor: Model, her: Model,
+                  jm: np.ndarray, skin_v: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Skirts and coat tails ride the donor's own spring bones, which she doesn't have: mapped to her hips
+    they stayed rigid, so when she sat down her thighs came up through the cloth and the hem hung to the
+    floor. Instead such cloth takes the weights of her skin nearest to it (hips, thighs, knees), smoothed
+    over the cloth, so a skirt lies over her lap when she sits and over her knees when she lies down."""
+    nj = len(her.joints)
+    skirt = np.array([any(s in n for s in SKIRT_BONES) for n in donor.joints])
+    frac = (W * skirt[J]).sum(1)
+    hit = np.where(frac > 0)[0]
+    Jh = jm[J]
+    if not len(hit):
+        return Jh, W
+    # her skin around the hips and legs, with its weights
+    legs = np.array([any(s in n for s in LEG_BONES) for n in her.joints])
+    hv = skin_v[legs[her.J[skin_v, np.argmax(her.W[skin_v], 1)]]]
+    # nearest by height first: a flared hem at knee height belongs to her knees, not the thigh it's
+    # closest to in a straight line (so sitting, the hem falls over her knees instead of fanning out)
+    sy = np.array([1.0, 3.0, 1.0])
+    tree = cKDTree(her.P[hv] * sy)
+    d, k = tree.query(pos[hit] * sy, 12)
+    g = np.exp(-((d - d[:, :1]) / 0.03) ** 2)
+    g /= g.sum(1, keepdims=True)
+    dense = np.zeros((len(hit), nj))
+    for c in range(12):
+        src = hv[k[:, c]]
+        for s in range(4):
+            np.add.at(dense, (np.arange(len(hit)), her.J[src, s]), g[:, c] * her.W[src, s])
+    # smooth over the cloth so neighbouring vertices don't split between left and right thigh
+    row = {v: i for i, v in enumerate(hit)}
+    nb: list[set[int]] = [set() for _ in hit]
+    for a, b, c in tris.reshape(-1, 3):
+        for x, y in ((a, b), (b, c), (c, a)):
+            if x in row and y in row:
+                nb[row[x]].add(row[y]); nb[row[y]].add(row[x])
+    for _ in range(6):
+        nxt = dense.copy()
+        for i, ns in enumerate(nb):
+            if ns:
+                nxt[i] = 0.5 * dense[i] + 0.5 * dense[list(ns)].mean(0)
+        dense = nxt
+    # keep the vertex's own non-skirt weights (a waistband on her spine), the skirt share goes to her skin's
+    own = np.zeros((len(hit), nj))
+    for s in range(4):
+        keep = ~skirt[J[hit, s]]
+        np.add.at(own, (np.arange(len(hit)), Jh[hit, s]), W[hit, s] * keep)
+    dense = own + dense * frac[hit, None]
+    top = np.argsort(-dense, 1)[:, :4]
+    tw = np.take_along_axis(dense, top, 1)
+    tw /= np.maximum(tw.sum(1, keepdims=True), 1e-9)
+    J2, W2 = Jh.copy(), W.copy()
+    J2[hit], W2[hit] = top, tw
+    return J2.astype(np.uint16), W2
+
+
 def push_out(P: np.ndarray, skinP: np.ndarray, skinN: np.ndarray, gap: float = GAP) -> np.ndarray:
     """Clothing vertices inside her skin (or nearer than gap) move out along the skin's normal."""
     tree = cKDTree(skinP)
@@ -297,6 +356,8 @@ class Builder:
         final = pos.copy()
         if len(cloth_v):
             final[cloth_v] = push_out(pos[cloth_v], skinP, skinN)
+        all_tris = np.concatenate([t for _, t, _ in parts]) if parts else np.array([], int)
+        J4, W4 = drape_weights(final, all_tris, donor.J, donor.W, donor, her, jm, self.her_skin_v)
         tone = None
         for mname, tris, p in parts:
             used, local = np.unique(tris, return_inverse=True)
@@ -323,8 +384,8 @@ class Builder:
                 "POSITION": her.add_acc(Pn_file, "VEC3", 5126),
                 "NORMAL": her.add_acc((normals[used] * her.flip).astype(np.float32), "VEC3", 5126),
                 "TEXCOORD_0": her.add_acc(donor.UV[used].astype(np.float32), "VEC2", 5126),
-                "JOINTS_0": her.add_acc(jm[donor.J[used]].astype(np.uint16), "VEC4", 5123),
-                "WEIGHTS_0": her.add_acc(donor.W[used].astype(np.float32), "VEC4", 5126)},
+                "JOINTS_0": her.add_acc(J4[used].astype(np.uint16), "VEC4", 5123),
+                "WEIGHTS_0": her.add_acc(W4[used].astype(np.float32), "VEC4", 5126)},
                 "indices": her.add_acc(local.astype(np.uint32), "SCALAR", 5125), "material": mat, "mode": 4}
             acc = g["accessors"][prim["attributes"]["POSITION"]]
             acc["min"], acc["max"] = Pn_file.min(0).tolist(), Pn_file.max(0).tolist()
