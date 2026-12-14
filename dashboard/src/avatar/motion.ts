@@ -87,6 +87,7 @@ export class Motion {
     this.rate = opts.rate ?? 1;
     this.time = opts.at ?? (this.dir === 1 ? 0 : c.length);
     this.upperOnly = UPPER_ONLY.has(name);
+    this.fingers = CLIP_FINGERS.has(name);
     this.fade = 0;
     this.fadeLen = opts.fade ?? 0.35;
     this.done = false;
@@ -209,4 +210,6 @@ const LEGS = /^(hips|(left|right)(UpperLeg|LowerLeg|Foot|Toes))$/;
 /** standing clips whose legs we don't use */
 const UPPER_ONLY = new Set(["idle", "idle_talk", "fold_arms", "phone", "yes", "no", "drink", "rail_call"]);
 const q0 = new THREE.Quaternion();
+/** clips whose curled fingers look right on her (folded arms: hands tucked away, not sticking out) */
+const CLIP_FINGERS = new Set(["fold_arms"]);
 const smooth = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
