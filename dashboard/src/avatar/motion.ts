@@ -201,13 +201,15 @@ export class Motion {
     }
   }
 
-  /** Where the clip has the hips at a time (metres, her model's own space), e.g. to sit her on the seat. */
+  /** Where the clip has the hips at a time (metres, in her body's frame: facing +Z), e.g. to sit her on the
+   *  seat. The clips face -Z; a VRM 1.0 model faces +Z, and a VRM 0.x one is turned round to face +Z
+   *  (VRMUtils.rotateVRM0), so either way the clip's x and z come out mirrored. */
   hipsAt(name: string, time: number): THREE.Vector3 | null {
     const c = this.clips.get(name);
     if (!c) return null;
     const i = Math.max(0, Math.min(c.frames - 1, Math.round(time * c.fps)));
     const p = c.hips[i];
-    return new THREE.Vector3(p[0] * this.hipsHeight * this.flip, p[1] * this.hipsHeight, p[2] * this.hipsHeight * this.flip);
+    return new THREE.Vector3(-p[0] * this.hipsHeight, p[1] * this.hipsHeight, -p[2] * this.hipsHeight);
   }
 }
 
