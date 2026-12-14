@@ -26,6 +26,12 @@ OUTFITS = {
     "white_dress":   {"temp": (76, 110), "tags": {"summer", "weekend", "sunny"}},
     "hoodie_skirt":  {"temp": (45, 66), "tags": {"casual", "weekday", "cozy"}},
     "knit_shorts":   {"temp": (62, 85), "tags": {"casual", "spring", "autumn"}},
+    # dress-up looks: picked now and then, more around Halloween
+    "vampire":       {"temp": (-40, 70), "tags": {"costume", "halloween", "winter"}},
+    "witch_dress":   {"temp": (45, 75), "tags": {"costume", "halloween", "autumn"}},
+    "space_suit":    {"temp": (-40, 80), "tags": {"costume", "weekend"}},
+    "fantasy_coat":  {"temp": (50, 78), "tags": {"costume", "weekend", "spring"}},
+    "rose_dress":    {"temp": (68, 95), "tags": {"weekend", "evening", "summer"}},
 }
 SEASON = {12: "winter", 1: "winter", 2: "winter", 3: "spring", 4: "spring", 5: "spring",
           6: "summer", 7: "summer", 8: "summer", 9: "autumn", 10: "autumn", 11: "autumn"}
@@ -69,6 +75,8 @@ def weights(available: list[str], weather: dict | None, now: dt.datetime) -> dic
             w *= 0.3
         if "festive" in tags and now.month == 12 and now.day >= 10:
             w *= 2.5
+        if "costume" in tags:
+            w *= 3.0 if "halloween" in tags and now.month == 10 and now.day >= 20 else 0.35
         out[name] = w
     return out
 

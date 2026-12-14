@@ -41,3 +41,15 @@ def test_your_pick_holds_today_and_hers_comes_back_tomorrow(tmp_path):
 def test_celsius_is_converted():
     w_c = outfits.weights(ALL, {"high": 35, "unit": "celsius"}, dt.datetime(2026, 7, 4, 9))
     assert w_c["white_dress"] > w_c["snow_hoodie"]
+
+
+def test_costumes_are_rare_except_around_halloween():
+    import datetime as dt
+
+    from sanae.avatar.outfits import weights
+
+    mild = {"high": 65, "unit": "fahrenheit"}
+    june = weights(["witch_dress", "grey_dress"], mild, dt.datetime(2026, 6, 3, 10))
+    late_oct = weights(["witch_dress", "grey_dress"], mild, dt.datetime(2026, 10, 28, 10))
+    assert june["witch_dress"] < 0.5 < late_oct["witch_dress"]
+    assert late_oct["witch_dress"] > late_oct["grey_dress"]

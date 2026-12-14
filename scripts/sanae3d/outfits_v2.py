@@ -49,8 +49,18 @@ OUTFITS = {
     "white_dress": "6420222909404783170",
     "hoodie_skirt": "8028327870121147647",
     "knit_shorts": "8095158355822189808",
+    # the Ao series by siroihakumai (VRoid Hub: alterations, redistribution and commercial use allowed, no credit needed)
+    "vampire": "1204999165323567084",
+    "witch_dress": "2677677015271245663",
+    "space_suit": "61121190575213457",
+    "fantasy_coat": "7931905149146643613",
+    "rose_dress": "8755100585825430042",
 }
-EXTRAS = {"catears": ("4543392870840671797", "Accessory_CatEar")}
+# outfits whose sheer legwear is painted on the skin: the skin recolour caught the tights (pale grey legs);
+# the donor's skin is close to hers anyway, so its texture is kept as it is
+KEEP_SKIN = {"witch_dress"}
+EXTRAS = {"catears": ("4543392870840671797", ("Accessory_CatEar",)),
+          "wolf": ("1204999165323567084", ("Accessory_CatEar", "Accessory_FoxTail"))}     # grey ears + tail
 SKIP = ("Accessory_",)            # donors' accessories stay out of the outfits (extras are taken on their own)
 GAP = 0.004                       # clothes stay this far outside her skin (m)
 TEX = 1024                        # outfit textures at most this size (13 outfits at 2048 px filled ~100 MB)
@@ -297,7 +307,8 @@ class Builder:
             if "SKIN" in mname:
                 if tone is None:
                     tone = skin_tone(donor.image(tex), donor.UV[used])
-                new_tex = self.donor_texture(donor, tex, f"{prefix}{name}_skin", lambda im: recolour_skin(im, tone, self.her_tone))
+                recolour = None if name in KEEP_SKIN else (lambda im: recolour_skin(im, tone, self.her_tone))
+                new_tex = self.donor_texture(donor, tex, f"{prefix}{name}_skin", recolour)
                 mat = self.material(self.skin_mat, f"{prefix}{name}_Body_SKIN", new_tex, None, dm)
             else:
                 new_tex = self.donor_texture(donor, tex, f"{prefix}{name}_{short}")
@@ -331,8 +342,8 @@ def main():
     for n in names:
         if n in OUTFITS:
             b.outfit(n, OUTFITS[n])
-    for n, (file, part) in EXTRAS.items():
-        b.outfit(n, file, only=(part,), prefix="Extra_")
+    for n, (file, parts) in EXTRAS.items():
+        b.outfit(n, file, only=parts, prefix="Extra_")
     b.save()
     print("wrote", OUT, round(OUT.stat().st_size / 1e6, 1), "MB")
 

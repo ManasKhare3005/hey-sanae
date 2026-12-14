@@ -23,7 +23,9 @@ const LABEL: Record<string, string> = {
   "outfit:cream_cargo": "Knit + cargo", "outfit:black_dress": "Black dress", "outfit:denim_tie": "Denim + white skirt",
   "outfit:blouse_navy": "Blouse + navy dress", "outfit:autumn_trench": "Autumn trench", "outfit:white_dress": "White dress",
   "outfit:hoodie_skirt": "Hoodie + skirt", "outfit:knit_shorts": "Knit + shorts",
-  "extra:none": "None", "extra:catears": "Cat ears",
+  "outfit:vampire": "Vampire coat", "outfit:witch_dress": "Witch dress", "outfit:space_suit": "Space suit",
+  "outfit:fantasy_coat": "Fantasy coat", "outfit:rose_dress": "Rose dress",
+  "extra:none": "None", "extra:catears": "Cat ears", "extra:wolf": "Wolf ears + tail",
 };
 // the clothes she was built with (outfit "varsity"): parts of her body mesh, by material
 const BUILT_IN = /^Sanae_(Jacket|Skirt)/;
