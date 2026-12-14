@@ -427,7 +427,10 @@ def build(cfg, confirm, on_event, bus=None, approvals=None):
         ctx.mind.background_ok = lambda: not ctx.models_asleep and not (ctx.gpu_guard is not None and ctx.gpu_guard.busy)
     # not mid-conversation either (listening for your reply, or speaking): a summary on the bigger
     # model then crowded the GPU and her voice paused for seconds
-    talking = lambda: ((getattr(getattr(ctx, "bus", None), "state", None) or {}).get("stage") or {}).get("stage")         in ("listening to command", "speaking", "thinking")
+    def talking() -> bool:
+        stage = (getattr(getattr(ctx, "bus", None), "state", None) or {}).get("stage") or {}
+        return stage.get("stage") in ("listening to command", "speaking", "thinking")
+
     conversation.start(busy=lambda: agent.busy or photo_coming(ctx) or talking())
     return ctx, llm, agent
 
