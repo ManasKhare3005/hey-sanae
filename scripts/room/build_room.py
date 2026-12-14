@@ -626,6 +626,18 @@ def light(parts, name, spec):
     bpy.context.scene.view_settings.exposure = spec["exposure"]
 
 
+def nvidia_driver() -> float | None:
+    """The NVIDIA driver's major version (e.g. 576.76 -> 576.76), or None if there's no nvidia-smi."""
+    import subprocess
+
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"],
+                             capture_output=True, text=True, timeout=10).stdout.split()
+        return float(out[0]) if out else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
 def render(times: list[str], samples: int, keep_blend: bool, scale: int, gpu: bool = False):
     parts = build()
     scene = bpy.context.scene
@@ -646,6 +658,9 @@ def render(times: list[str], samples: int, keep_blend: bool, scale: int, gpu: bo
                 scene.cycles.device = "GPU"
                 print("rendering on", kind, [d.name for d in devices], flush=True)
                 break
+        drv = nvidia_driver()
+        if drv is not None and drv < 580:            # Blender 5.3's Cycles needs 580+: it falls back to the CPU silently
+            print(f"WARNING: NVIDIA driver {drv} is older than 580, so Cycles renders on the CPU (slow); update the driver to use the GPU", flush=True)
     scene.cycles.samples = samples
     scene.cycles.use_denoising = True
     scene.cycles.max_bounces = 10
