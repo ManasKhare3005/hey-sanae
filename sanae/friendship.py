@@ -6,7 +6,7 @@ import os
 
 log = logging.getLogger(__name__)
 # kv prefixes the parts keep; the privacy page's "what she learned about you" deletes them too
-KV_PREFIXES = ("goals", "wins", "pushback", "care", "social", "texts", "thoughts", "life", "rituals", "surprises", "together", "journal", "roommate", "promises", "weekend", "cooking", "watching", "japanese", "bucket", "scrapbook", "stories", "asks", "place", "winddown", "groceries", "meals", "playlist", "dailyphoto", "gooddays", "reflect", "aims", "factcheck", "gaming")
+KV_PREFIXES = ("goals", "wins", "pushback", "care", "social", "texts", "thoughts", "life", "rituals", "surprises", "together", "journal", "roommate", "promises", "weekend", "cooking", "watching", "japanese", "bucket", "scrapbook", "stories", "asks", "place", "winddown", "groceries", "meals", "playlist", "dailyphoto", "gooddays", "reflect", "aims", "factcheck", "gaming", "weather")
 
 
 def forget_all(memory):
@@ -107,6 +107,12 @@ def make_parts(ctx, persona) -> list:
                                   user=ctx.cfg.assistant.user_name, her=getattr(persona, "name", "Sanae"),
                                   publish=bus.publish if bus is not None else (lambda k, d: None))
         parts.append(ctx.scrapbook)
+    if on("weather"):
+        from .initiative import idle_seconds
+        from .weathertalk import WeatherTalk
+
+        ctx.weathertalk = WeatherTalk(mem, weather=getattr(getattr(ctx, "briefing", None), "weather", None), idle=idle_seconds)
+        parts.append(ctx.weathertalk)
     if on("dailyphoto"):
         from .dailyphoto import DailyPhoto
         from .initiative import idle_seconds

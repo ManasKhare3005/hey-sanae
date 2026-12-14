@@ -23,7 +23,7 @@ import type { Blanket } from "./blanket";
 import type { Motion } from "./motion";
 import type { Place, Roamer } from "./roam";
 
-export type Weather = { now?: number; high?: number; code?: number; rain?: number; unit?: string } | null;
+export type Weather = { now?: number; high?: number; code?: number; rain?: number; wind?: number; unit?: string } | null;
 export type MindDeps = {
   roamer: Roamer; motion: Motion; behaviour: Behaviour; blanket: Blanket;
   camera: THREE.Camera;

@@ -62,7 +62,8 @@ class Weather:
     def _fetch(self) -> dict:
         q = urllib.parse.urlencode({
             "latitude": self.latitude, "longitude": self.longitude, "timezone": "auto", "forecast_days": 1,
-            "current": "temperature_2m,weather_code",
+            "current": "temperature_2m,weather_code,wind_speed_10m",
+            "wind_speed_unit": "mph" if self.units == "fahrenheit" else "kmh",
             "daily": "temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code",
             "temperature_unit": self.units})
         with urllib.request.urlopen(f"https://api.open-meteo.com/v1/forecast?{q}", timeout=5) as r:
@@ -77,7 +78,8 @@ class Weather:
             first = lambda key: (day.get(key) or [None])[0]
             out = {"now": cur.get("temperature_2m"), "code": cur.get("weather_code", first("weather_code")),
                    "high": first("temperature_2m_max"), "low": first("temperature_2m_min"),
-                   "rain": first("precipitation_probability_max"), "day_code": first("weather_code")}
+                   "rain": first("precipitation_probability_max"), "day_code": first("weather_code"),
+                   "wind": cur.get("wind_speed_10m")}
         except Exception as exc:
             log.warning("weather unavailable: %s", exc)
             return None

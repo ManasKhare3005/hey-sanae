@@ -42,6 +42,7 @@ import { HairAir } from "./hair";
 import { closet, wear, Wardrobe, type Kind } from "./wardrobe";
 import { Motion } from "./motion";
 import { RoomView, Roamer, type Place } from "./roam";
+import { WeatherMood } from "./weather";
 
 const params = new URLSearchParams(location.search);
 const LOOK = params.get("look") ?? "toon";           // "3d": lit like a real figure (lifelike.ts)
@@ -140,6 +141,10 @@ let roamer: Roamer | null = null;
 let mind: Mind | null = null;
 let talkForce: boolean | null = null;          // checks: pretend she's being talked to
 let weatherNow: Weather = null;
+let weatherMood: WeatherMood | null = null;
+// checks: ?weather={"now":95,"code":0,"wind":30} pretends that's the weather
+const FAKE_WEATHER: Weather = params.get("weather") ? JSON.parse(params.get("weather") as string) : null;
+if (FAKE_WEATHER) weatherNow = FAKE_WEATHER;
 let roomLat = 33.4255, roomLon = -111.94;
 const ROAM = params.get("roam");               // "1": load room3d without the window's api (checks)
 function startRoaming() {
@@ -152,9 +157,14 @@ function startRoaming() {
   sc.left = -1.1; sc.right = 1.1; sc.top = 1.3; sc.bottom = -1.3; sc.near = 0.1; sc.far = 12;
   sc.updateProjectionMatrix();
   roamer.ready();                                // she stands in her own pose until she goes somewhere
+  weatherMood = new WeatherMood({
+    roamer, motion, behaviour: behaviour!, camera, scene, hair: hairAir,
+    weather: () => weatherNow, now: () => FAKE_DATE ?? new Date(),
+    talking: () => mind?.act === "talk" || modeOf(link) !== "idle", sleeping: () => !!mind?.sleeping,
+  });
   if (ROAM === "1" && params.get("mind") !== "1") return;      // checks drive her by hand
   const r = roamer, v = vrm, m = motion, b = behaviour!;
-  const refresh = () => api()?.weather?.().then((w) => { weatherNow = w; }).catch(() => {});
+  const refresh = () => { if (!FAKE_WEATHER) api()?.weather?.().then((w) => { weatherNow = w; }).catch(() => {}); };
   refresh();
   setInterval(refresh, 30 * 60_000);
   mind = new Mind({
@@ -215,6 +225,11 @@ let captureLabel = "";
   // checks: play one of her body animations (anims/<name>.json), or stop
   play: async (name: string, opts = {}) => (motion && (await motion.load(name)) ? motion.play(name, opts) : false),
   stopMotion: () => motion?.stop(),
+  weather: (what?: "fan" | "hug" | "sweat", w?: Weather) => {
+    if (w !== undefined) weatherNow = w;
+    if (what) weatherMood?.react(what);
+    return weatherMood?.last ?? null;
+  },
   mind: () => mind && { act: mind.act, sleeping: mind.sleeping, energy: mind.energy, blanket: mind["d"].blanket.spread },
   talkTo: (on: boolean | null) => { talkForce = on; },
   // checks: her room. ("go", "window") / ("sit") / ("lie") / ("lean") / ("up") / ("face", yaw) / ("at", x, z, yaw)
@@ -417,6 +432,7 @@ function frame(now: number) {
       mind.setTalking(talkForce ?? (mode === "listening" || mode === "thinking" || mode === "speaking" || micLive));
       mind.update(dt, !!link.asleep);                         // what she feels like doing (her own screen)
     }
+    weatherMood?.update(dt);                                    // hot, cold, rain, wind (weather.ts)
     roamer?.update(dt);                                         // where she is in her room, what her body does
     motion?.update(dt);                                         // walking, sitting...: over Behaviour's pose
     // expressions, look-at, spring bones (hair). Soft hair springs overshoot on long steps (a slow frame,
