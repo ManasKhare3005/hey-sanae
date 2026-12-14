@@ -296,6 +296,17 @@ class AvatarApi:
 
         threading.Thread(target=go, daemon=True).start()
 
+    def share(self):
+        """Her screen's "what's on your mind?" button: True if she's going to tell you (False: busy)."""
+        import requests
+
+        try:
+            r = requests.post(self._base + "/api/avatar/share", timeout=3)
+            return bool(r.ok and r.json().get("ok"))
+        except Exception as exc:
+            log.debug("avatar share: %s", exc)
+            return False
+
     def daily_outfit(self, available: list):
         """Her own screen, each morning: what she puts on today (outfits.py), or "" to keep what she has on."""
         from .outfits import daily

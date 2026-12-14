@@ -1505,6 +1505,29 @@ def run_voice(cfg, verbose: bool, tray: bool = False):
                 announcements.put(reply)
             return reply
 
+    def share_mind() -> bool:
+        """Her screen's "what's on your mind?" button: she tells you out loud (a pending thought, what
+        she's been learning...: thoughts.py and friends add their notes to the request) and then listens
+        for your answer without the wake word. False if she's busy right now."""
+        if agent_lock.locked() or not announcements.empty() or ctx.models_asleep:
+            return False
+
+        def go():
+            try:
+                reply = run_command("What's on your mind?", "avatar")
+            except Exception as exc:
+                log.warning("share mind: %s", exc)
+                return
+            t = agent.last_tags
+            face = "".join(f"[{x}]" for x in ([t.emotion] if t is not None and t.emotion else []) + (t.gestures if t is not None else []))
+            if reply:
+                announcements.put(("chat", f"{face} {reply}".strip()))
+
+        threading.Thread(target=go, name="share-mind", daemon=True).start()
+        return True
+
+    ctx.share_mind = share_mind
+
     def respond(text):
         if text is None:              # "never mind"
             say_main("Okay.")

@@ -21,6 +21,7 @@ export class Bubble {
   private shown = false;
   private thinking = false;
   private dismissed = 0;                  // speech id the user clicked away
+  private aside: { text: string; until: number } | null = null;   // a silent little line (a tap reaction)
 
   constructor(parent: HTMLElement, topPx: number) {
     this.el = document.createElement("div");
@@ -43,7 +44,13 @@ export class Bubble {
 
   get visible() { return this.shown; }
 
+  /** A short silent line (no voice): "ehehe~" when you pat her head. Speech takes over at once. */
+  whisper(text: string, ms = 2200) {
+    this.aside = { text, until: performance.now() + ms };
+  }
+
   dismiss() {
+    this.aside = null;
     this.dismissed = this.sentence.id;
     this.done = "";
     this.words = [];
@@ -70,6 +77,11 @@ export class Bubble {
     }
     if (thinking) this.lastWordAt = now;
     const want = thinking || (!!body && this.sentence.id !== this.dismissed && now - this.lastWordAt < HOLD_MS);
+    if (!want && this.aside && now < this.aside.until) {
+      if (this.text.textContent !== this.aside.text) this.text.textContent = this.aside.text;
+      this.set(true);
+      return;
+    }
     if (!want && this.shown && now - this.lastWordAt >= HOLD_MS) { this.done = ""; this.words = []; }
     if (thinking !== this.thinking) { this.thinking = thinking; this.el.classList.toggle("thinking", thinking); }
     if (want) {

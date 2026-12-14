@@ -1,11 +1,13 @@
 /* her wardrobe, on her own (touch) screen: big targets, soft cards over the room */
-#wardrobe-btn {
+#wardrobe-btn, #mind-btn {
   position: fixed; right: 18px; bottom: 18px; z-index: 20; width: 58px; height: 58px; border-radius: 50%;
   border: none; background: rgba(255, 255, 255, 0.82); color: #3b3346; cursor: pointer;
   box-shadow: 0 4px 16px rgba(30, 20, 40, 0.25); display: grid; place-items: center;
   transition: transform 0.15s ease, background 0.15s ease;
 }
-#wardrobe-btn:active { transform: scale(0.93); }
+#wardrobe-btn:active, #mind-btn:active { transform: scale(0.93); }
+#mind-btn { right: 88px; }
+#mind-btn.on { background: #fff; color: #5a7fc0; }
 #wardrobe-btn.on { background: #fff; color: #b0527a; }
 
 #wardrobe {

@@ -1236,6 +1236,12 @@ def test_api_remote_control_and_today():
     assert set(today) >= {"due_today", "due_soon", "classes", "reminders", "date"}
     no_controls = TestClient(create_app(Runtime(ctx, bus, ApprovalBroker(bus), lambda t: t, {})), client=LOCAL)
     assert no_controls.post("/api/control/listen").status_code == 409        # text mode: no mic to control
+    # her screen's "what's on your mind?" button: only in voice mode, and False while she's busy
+    assert client.post("/api/avatar/share").status_code == 409
+    asked = []
+    ctx.share_mind = lambda: asked.append(1) or len(asked) < 2
+    assert client.post("/api/avatar/share").json() == {"ok": True}
+    assert client.post("/api/avatar/share").json() == {"ok": False}
 
 
 # ---------- meeting & lecture notes ----------

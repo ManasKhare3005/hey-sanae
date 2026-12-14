@@ -43,6 +43,7 @@ import { closet, wear, Wardrobe, type Kind } from "./wardrobe";
 import { Motion } from "./motion";
 import { RoomView, Roamer, type Place } from "./roam";
 import { WeatherMood } from "./weather";
+import { Hangout } from "./hangout";
 
 const params = new URLSearchParams(location.search);
 const LOOK = params.get("look") ?? "toon";           // "3d": lit like a real figure (lifelike.ts)
@@ -192,7 +193,7 @@ type Api = {
   busy?: (b: boolean) => void; hide?: () => void; show?: () => void; activity?: (b: boolean) => void;
   report?: (x: unknown) => void; shape?: (cols: number, rows: number, runs: number[][]) => void; snapshot?: (x: string, mode?: string) => void; toggle?: () => void; close?: () => void;
   wear?: (kind: string, name: string) => void;
-  hold?: (seconds: number) => void; daily_outfit?: (available: string[]) => Promise<string>; weather?: () => Promise<Weather> };
+  hold?: (seconds: number) => void; share?: () => Promise<boolean>; daily_outfit?: (available: string[]) => Promise<string>; weather?: () => Promise<Weather> };
 const api = (): Api | undefined => (window as unknown as { pywebview?: { api?: Api } }).pywebview?.api;
 
 const link = connect(WS, LIPSYNC_MS, {
@@ -230,6 +231,9 @@ let captureLabel = "";
     if (what) weatherMood?.react(what);
     return weatherMood?.last ?? null;
   },
+  // checks: a tap at window pixels (what it did), or where a tap would land ("head" / "body" / null)
+  tap: (x: number, y: number) => { hangout?.tap(x, y); return hangout?.last ?? null; },
+  hit: (x: number, y: number) => hangout?.where(x, y) ?? null,
   mind: () => mind && { act: mind.act, sleeping: mind.sleeping, energy: mind.energy, blanket: mind["d"].blanket.spread },
   talkTo: (on: boolean | null) => { talkForce = on; },
   // checks: her room. ("go", "window") / ("sit") / ("lie") / ("lean") / ("up") / ("face", yaw) / ("at", x, z, yaw)
@@ -322,6 +326,16 @@ loader.load(MODEL, (gltf) => {
   scene.add(v.scene);
   vrm = v;
   behaviour = new Behaviour(v, camera, scene);
+  if (STAGE) {                                  // her own screen: head pats, pokes, "what's on your mind?"
+    const b = behaviour;
+    hangout = new Hangout({
+      vrm: v, camera, behaviour: b, bubble,
+      sleeping: () => !!mind?.sleeping,
+      listen: () => { b.wake(); api()?.listen?.(); },
+      glance: (x, y = 0) => { lookOverride = x === null ? null : [x, y]; },
+      share: async () => (await api()?.share?.()) ?? false,
+    });
+  }
   motion = new Motion(v);
   startRoaming();
   season = new Season(v, SEASON, FAKE_DATE);
@@ -381,6 +395,7 @@ const clock = new THREE.Clock();
 // what she wears: hairstyle + outfit (wardrobe.ts); the window remembers the last pick
 const WORN: Record<Kind, string> = { hair: params.get("hair") || "long", outfit: params.get("outfit") || "varsity", extra: params.get("extra") || "none" };
 let wardrobe: Wardrobe | null = null;
+let hangout: Hangout | null = null;
 let hairAir: HairAir | null = null;
 let last = 0;
 let cap = FPS;
@@ -582,7 +597,7 @@ window.addEventListener("mouseup", (e) => {
   const quick = performance.now() - down.at < 400;
   down = null;
   if (moved > 4 || !quick) return;
-  if ((e.target as HTMLElement | null)?.closest?.("#wardrobe, #wardrobe-btn")) return;   // the wardrobe has its own buttons
+  if ((e.target as HTMLElement | null)?.closest?.("#wardrobe, #wardrobe-btn, #mind-btn")) return;   // buttons of their own
   if (bubble?.visible && (e.target as HTMLElement | null)?.closest?.("#bubble")) { bubble.dismiss(); return; }   // click the bubble: away
   if (clickTimer) {                               // second click: a double click
     clearTimeout(clickTimer);
@@ -590,8 +605,10 @@ window.addEventListener("mouseup", (e) => {
     api()?.open_app?.();
     return;
   }
+  const at = { x: e.clientX, y: e.clientY };
   clickTimer = window.setTimeout(() => {
     clickTimer = 0;
+    if (hangout) { hangout.tap(at.x, at.y); return; }   // her own screen: where you tapped matters (hangout.ts)
     behaviour?.wake();
     api()?.listen?.();
   }, 280);

@@ -641,6 +641,14 @@ def create_app(rt: Runtime) -> FastAPI:
         HOLD.set(seconds)
         return {"ok": True}
 
+    @app.post("/api/avatar/share")
+    def avatar_share():
+        """Her screen's "what's on your mind?" button: she shares a thought out loud (voice mode only)."""
+        share = getattr(rt.ctx, "share_mind", None)
+        if share is None:
+            raise HTTPException(409, "needs voice mode")
+        return {"ok": bool(share())}
+
     @app.get("/api/today")
     def today():
         from .digest import gather
