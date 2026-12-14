@@ -823,15 +823,17 @@ def test_snr_not_fooled_by_noise_gated_mic():
 # ---------- memory & reminders ----------
 
 class WordEmbedder:
-    """Deterministic stand-in for the real embedder: hashed bag of words, normalised."""
+    """Deterministic stand-in for the real embedder: hashed bag of words, normalised. crc32, not hash():
+    str hashes change every run, and a chance collision ("exam" vs "mom") made tests flaky."""
 
     def embed(self, texts):
         import re as _re
+        import zlib
         out = np.zeros((len(texts), 256), dtype=np.float32)
         for i, t in enumerate(texts):
             for w in _re.findall(r"[a-z0-9]+", t.lower()):
                 if w not in {"my", "is", "the", "a", "on", "what", "when", "s"}:
-                    out[i, hash(w) % 256] += 1
+                    out[i, zlib.crc32(w.encode()) % 256] += 1
         norms = np.linalg.norm(out, axis=1, keepdims=True)
         return out / np.where(norms == 0, 1, norms)
 
