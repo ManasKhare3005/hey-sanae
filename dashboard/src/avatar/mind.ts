@@ -7,7 +7,7 @@
  * time; the window wins at sunrise/sunset and in rain), coziness (cold, rain, evenings: the sofa),
  * company (grows after you've talked; she stays near the front for a while).
  *
- * Night: from about 00:30 she lies down on the sofa and sleeps (a blanket when it's cold, rainy or winter);
+ * Night: from 23:30 she lies down on the sofa and sleeps (a blanket when it's cold, rainy or winter);
  * in the morning (7:30-9:00, a little different every day) she wakes, sits up, folds the blanket, gets
  * up, looks out of the window, and puts on the day's outfit (walking out of view to change).
  *
@@ -49,6 +49,8 @@ const RAINY = (c?: number) => c !== undefined && ((c >= 51 && c <= 67) || (c >= 
 const SNOWY = (c?: number) => c !== undefined && ((c >= 71 && c <= 77) || c === 85 || c === 86);
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const clamp = (v: number) => Math.max(0, Math.min(1, v));
+
+const BED_AT = 23.5;                                      // she goes to bed at 11:30 PM
 
 export class Mind {
   energy = 1;
@@ -118,12 +120,12 @@ export class Mind {
   private hours(): number { const n = this.d.now(); return n.getHours() + n.getMinutes() / 60; }
   private day(): string { const n = new Date(this.d.now().getTime() - 4 * 3600e3); return n.toDateString(); }
 
-  /** Bedtime: from 00:30 until her wake time this morning. */
+  /** Bedtime: from 23:30 every night (laptop awake or not) until her wake time in the morning. */
   private bedtime(): boolean {
     const day = this.day();
     if (day !== this.wakeDay) { this.wakeDay = day; this.wakeAt = rand(7.5, 9.0); }
     const h = this.hours();
-    return h >= 0.5 && h < this.wakeAt;
+    return h >= BED_AT || h < this.wakeAt;
   }
 
   // ----- talking -----
