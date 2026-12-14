@@ -32,6 +32,7 @@ OUTFITS = {
     "space_suit":    {"temp": (-40, 80), "tags": {"costume", "weekend"}},
     "fantasy_coat":  {"temp": (50, 78), "tags": {"costume", "weekend", "spring"}},
     "rose_dress":    {"temp": (68, 95), "tags": {"weekend", "evening", "summer"}},
+    "tactical":      {"temp": (40, 68), "tags": {"costume", "winter", "autumn"}},
 }
 SEASON = {12: "winter", 1: "winter", 2: "winter", 3: "spring", 4: "spring", 5: "spring",
           6: "summer", 7: "summer", 8: "summer", 9: "autumn", 10: "autumn", 11: "autumn"}

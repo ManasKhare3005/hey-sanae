@@ -55,6 +55,7 @@ OUTFITS = {
     "space_suit": "61121190575213457",
     "fantasy_coat": "7931905149146643613",
     "rose_dress": "8755100585825430042",
+    "tactical": "3568652502349812865",
 }
 # outfits whose sheer legwear is painted on the skin: the skin recolour caught the tights (pale grey legs);
 # the donor's skin is close to hers anyway, so its texture is kept as it is
