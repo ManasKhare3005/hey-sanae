@@ -590,6 +590,7 @@ export class Behaviour {
     }
     this.face.values.eyeSmile *= 1 - closed;           // lids that are already closing mustn't close twice
     this.face.values.eyeWide *= 1 - closed;
+    this.face.mood(this.emotion, dt);                  // models with whole-face shapes only (face.ts)
 
     // VRoid's mouth shapes at full strength open very wide (tongue showing): talking needs about half
     const [aa, ih, ou, ee, oh] = this.visemes;

@@ -66,7 +66,8 @@ export class Blanket {
     const h = vrm.humanoid;
     // the drawn bones (the page mirrors the normalized ones for a VRM 1.0 model while it poses her)
     const at = (b: string) => (h.getRawBoneNode(b as never) ?? h.getNormalizedBoneNode(b as never))?.getWorldPosition(new THREE.Vector3()) ?? new THREE.Vector3();
-    const chest = at("upperChest"), hips = at("hips");
+    const hasUpper = !!(h.getRawBoneNode("upperChest" as never) ?? h.getNormalizedBoneNode("upperChest" as never));
+    const chest = at(hasUpper ? "upperChest" : "chest"), hips = at("hips");   // upperChest is optional in VRM
     const kneeL = at("leftLowerLeg"), kneeR = at("rightLowerLeg"), footL = at("leftFoot"), footR = at("rightFoot");
     // capsules [a, b, radius]: the body under the blanket, from just below the shoulders to the feet
     const shoulder = chest.clone().lerp(hips, 0.15);

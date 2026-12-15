@@ -226,6 +226,11 @@ let hidden = false;
 let captureLabel = "";
 (window as unknown as { sanaeAvatar: unknown }).sanaeAvatar = {
   materials: () => materialKinds,
+  // checks: where a bone is in the world (raw = the drawn skeleton), e.g. bone("leftToes")
+  bone: (name: string, raw = true) => {
+    const h = vrm?.humanoid, n = raw ? h?.getRawBoneNode(name as never) : h?.getNormalizedBoneNode(name as never);
+    return n ? n.getWorldPosition(new THREE.Vector3()).toArray().map((x) => +x.toFixed(3)) : null;
+  },
   wear: (kind: Kind, name: string) => (vrm ? (WORN[kind] = wear(vrm, kind, name)) : null),
   // checks: play one of her body animations (anims/<name>.json), or stop
   play: async (name: string, opts = {}) => (motion && (await motion.load(name)) ? motion.play(name, opts) : false),

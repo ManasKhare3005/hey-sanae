@@ -126,7 +126,8 @@ export class Pastimes {
     this.pad.visible = this.pencil.visible = drawing;
     if (!vis) { this.book.visible = this.pad.visible = this.pencil.visible = false; return; }
     const h = this.vrm.humanoid;
-    const at = (b: string) => (h.getRawBoneNode(b as never) ?? h.getNormalizedBoneNode(b as never))!.getWorldPosition(new THREE.Vector3());
+    const node = (b: string) => h.getRawBoneNode(b as never) ?? h.getNormalizedBoneNode(b as never);
+    const at = (b: string) => (node(b) ?? node(b === "upperChest" ? "chest" : "hips"))!.getWorldPosition(new THREE.Vector3());   // upperChest is optional in VRM
     const head = at("head").add(new THREE.Vector3(0, 0.06, 0));
     const lh = at("leftHand"), rh = at("rightHand");
     if (reading) {

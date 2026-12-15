@@ -14,6 +14,7 @@
  */
 import * as THREE from "three";
 import type { VRM } from "@pixiv/three-vrm";
+import { VRMSpringBoneCollider, VRMSpringBoneColliderShapePlane } from "@pixiv/three-vrm";
 import { EXRLoader } from "three/examples/jsm/loaders/EXRLoader.js";
 import { herLight, TIMES, weights } from "./plates";
 import { paintSky, sunElevation } from "./room";
@@ -235,6 +236,7 @@ export class Roamer {
     };
     this.seat = { x: seatX, z: (m.sofa.front_z + m.sofa.back_z) / 2, y: m.sofa.seat_y };
     this.pos = { x: this.spots.front.x, z: this.spots.front.z };
+    this.furniture(vrm);
     vrm.scene.rotation.y = vrm.meta?.metaVersion === "1" ? 0 : Math.PI;   // the body group turns her
     this.body.add(vrm.scene);
     vrm.scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
@@ -386,7 +388,34 @@ export class Roamer {
     t?.();
   }
 
+  /** Long hair rests on the floor, and on the sofa seat while she's on it (without these, spring
+   *  bones fall straight through: Lily's twin-tails hung under the sofa when she lay down). */
+  private seatPlane: VRMSpringBoneCollider | null = null;
+  private furnitureGroup: { colliders: VRMSpringBoneCollider[]; name: string } | null = null;
+  private furniture(vrm: VRM) {
+    const joints = (vrm.springBoneManager as unknown as { joints?: Set<{ colliderGroups: unknown[] }> } | undefined)?.joints;
+    if (!joints?.size) return;
+    const plane = (y: number) => {
+      const c = new VRMSpringBoneCollider(new VRMSpringBoneColliderShapePlane({ offset: new THREE.Vector3(), normal: new THREE.Vector3(0, 1, 0) }));
+      c.position.set(0, y, 0);
+      c.updateWorldMatrix(false, false);
+      return c;
+    };
+    this.seatPlane = plane(this.seat.y + 0.02);
+    this.furnitureGroup = { colliders: [plane(0.01)], name: "furniture" };
+    for (const j of joints) j.colliderGroups.push(this.furnitureGroup);
+  }
+
+  private onSofa(): boolean {
+    return ["sitting_down", "sit", "standing_up", "lying_down", "lie", "getting_up"].includes(this.state);
+  }
+
   update(dt: number) {
+    if (this.furnitureGroup && this.seatPlane) {
+      const cs = this.furnitureGroup.colliders, has = cs.includes(this.seatPlane);
+      if (this.onSofa() && !has) cs.push(this.seatPlane);
+      else if (!this.onSofa() && has) cs.splice(cs.indexOf(this.seatPlane), 1);
+    }
     const m = this.motion;
     switch (this.state) {
       case "walk": {
