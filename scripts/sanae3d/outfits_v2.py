@@ -13,7 +13,9 @@ UV layout, so body vertices that match hers by UV tell exactly where her skin is
 spreads to nearby clothing. Clothes poking into her skin are pushed out. The donor's skin texture is
 recoloured to her skin tone (legwear and underwear keep their colours).
 
-Extras (worn on top of any outfit): "Extra_<name>" nodes, e.g. the cat ears.
+Extras (worn on top of any outfit): "Extra_<name>" nodes, e.g. the cat ears and the witch hat.
+Hairstyles: "Hairstyle_<name>" nodes, a donor's Hair mesh fitted to her head (scaled by face width) with its
+own hair bones (new nodes under her head) and their springs, recoloured to her hair.
 """
 from __future__ import annotations
 
@@ -63,6 +65,10 @@ OUTFITS = {
 KEEP_SKIN = {"witch_dress"}
 EXTRAS = {"catears": ("4543392870840671797", ("Accessory_CatEar",)),
           "wolf": ("1204999165323567084", ("Accessory_CatEar", "Accessory_FoxTail"))}     # grey ears + tail
+# hairstyles from the Ao models (recoloured to her hair): wardrobe name -> donor
+HAIRS = {"side_swept": "7931905149146643613", "side_ponytail": "61121190575213457", "bob": "8755100585825430042"}
+# hats from donors' hair meshes (kept in their own colours): wardrobe extra -> (donor, material marker)
+HATS = {"witch_hat": ("2677677015271245663", "HAIR_12")}
 SKIP = ("Accessory_",)            # donors' accessories stay out of the outfits (extras are taken on their own)
 GAP = 0.004                       # clothes stay this far outside her skin (m)
 TEX = 1024                        # outfit textures at most this size (13 outfits at 2048 px filled ~100 MB)
@@ -395,6 +401,157 @@ class Builder:
         g["scenes"][g.get("scene", 0)]["nodes"].append(len(g["nodes"]) - 1)
         print(f"{prefix}{name}: {len(prims)} parts, matched skin {len(src)}")
 
+    # ---- one hairstyle (or a hat) from a donor's Hair mesh, with its hair bones and their springs ----
+    def face_size(self, m: Model) -> float:
+        """Width of the face skin (m): how big the head is, to fit a donor's hair to hers."""
+        g = m.g
+        fn = next(n for n in g["nodes"] if n.get("name") == "Face" and "mesh" in n)
+        prims = g["meshes"][fn["mesh"]]["primitives"]
+        P = m.arr(prims[0]["attributes"]["POSITION"]).astype(float)
+        skin = np.unique(np.concatenate([m.arr(p["indices"]).reshape(-1) for p in prims
+                                         if "SKIN" in g["materials"][p["material"]]["name"]]))
+        return float(np.ptp(P[skin, 0]))
+
+    def hairstyle(self, name: str, file: str, keep=None, prefix: str = "Hairstyle_", recolour: bool = True):
+        """`keep(material name, vertices) -> bool` picks the donor's hair pieces (e.g. only the hat)."""
+        her, g = self.her, self.her.g
+        donor = Model(DONORS / f"{file}.vrm")
+        dg = donor.g
+        hn = next(n for n in dg["nodes"] if n.get("name") == "Hair" and "mesh" in n)
+        prims = dg["meshes"][hn["mesh"]]["primitives"]
+        a = prims[0]["attributes"]
+        P = donor.arr(a["POSITION"]).astype(float) * donor.flip
+        N = donor.arr(a["NORMAL"]).astype(float) * donor.flip
+        UV = donor.arr(a["TEXCOORD_0"]).astype(float)
+        J = donor.arr(a["JOINTS_0"]).astype(int)
+        W = donor.arr(a["WEIGHTS_0"]).astype(float)
+        W /= np.maximum(W.sum(1, keepdims=True), 1e-9)
+        skin_nodes = dg["skins"][hn["skin"]]["joints"]
+        jnames = [dg["nodes"][k]["name"] for k in skin_nodes]
+        # her head and the donor's: move onto her head, scaled by face width
+        s = self.face_size(her) / self.face_size(donor)
+        hd, hh = donor.bone["J_Bip_C_Head"][:3, 3], her.bone["J_Bip_C_Head"][:3, 3]
+        fit = lambda p: (p - hd) * s + hh
+        parts = [(dg["materials"][p["material"]], donor.arr(p["indices"]).reshape(-1).astype(int)) for p in prims]
+        if keep is not None:
+            parts = [(m, t) for m, t in parts if keep(m["name"], P[np.unique(t)])]
+        used_j = np.unique(J[np.unique(np.concatenate([t for _, t in parts]))][W[np.unique(np.concatenate([t for _, t in parts]))] > 0])
+        # bones: her own where she has the name (head, neck...), new nodes for the donor's hair chains
+        dname_to_node = {dg["nodes"][k]["name"]: k for k in range(len(dg["nodes"]))}
+        her_idx = {n["name"]: i for i, n in enumerate(g["nodes"])}
+        made: dict[str, int] = {}
+        world: dict[int, np.ndarray] = {}
+        wm = world_matrices(g)
+
+        def node_for(dn: str) -> int:
+            if dn in made:
+                return made[dn]
+            if not dn.startswith("J_Sec_") and dn in her_idx:
+                return her_idx[dn]
+            parent = donor.parent.get(dn, "J_Bip_C_Head")
+            pi = node_for(parent)
+            pw = world[pi] if pi in world else wm[pi]
+            pos = fit(donor.bone[dn][:3, 3])
+            local = np.linalg.inv(pw) @ np.r_[pos, 1]
+            g["nodes"].append({"name": f"Bone_{name}_{dn}", "translation": local[:3].tolist()})   # not "<prefix>...": the wardrobe lists those
+            ni = len(g["nodes"]) - 1
+            g["nodes"][pi].setdefault("children", []).append(ni)
+            w = np.eye(4)
+            w[:3, 3] = pos
+            world[ni] = w
+            made[dn] = ni
+            return ni
+
+        # whole chains (down to the tips), so the springs have their end joints
+        def chain_down(dn: str):
+            node_for(dn)
+            for c in dg["nodes"][dname_to_node[dn]].get("children", []):
+                cn = dg["nodes"][c]["name"]
+                if cn.startswith("J_Sec_"):
+                    chain_down(cn)
+        for j in used_j:
+            if jnames[j].startswith("J_Sec_"):
+                chain_down(jnames[j])
+        joints = []
+        for jn in jnames:
+            if jn.startswith("J_Sec_") or jn in her_idx:
+                joints.append(node_for(jn))
+            else:
+                joints.append(her_idx["J_Bip_C_Head"])     # anything else: rides her head
+        ibm = np.stack([np.linalg.inv(world[k] if k in world else wm[k]).T for k in joints]).astype(np.float32)
+        g["skins"].append({"joints": joints, "inverseBindMatrices": her.add_acc(ibm.reshape(-1, 16), "MAT4", 5126)})
+        skin_i = len(g["skins"]) - 1
+        # springs: the donor's hair bone groups, as VRM 1.0 chains (her own colliders)
+        sb = g["extensions"]["VRMC_springBone"]
+        sa = dg["extensions"].get("VRM", {}).get("secondaryAnimation", {})
+        her_cg = sb["springs"][next(i for i, sp in enumerate(sb["springs"]) if sp.get("name") == "Hair")].get("colliderGroups", [])
+        for grp in sa.get("boneGroups", []):
+            for root in grp["bones"]:
+                rn = dg["nodes"][root]["name"]
+                if rn not in made:
+                    continue
+                chain, k = [], root
+                while True:
+                    chain.append(made[dg["nodes"][k]["name"]])
+                    kids = [c for c in dg["nodes"][k].get("children", []) if dg["nodes"][c]["name"] in made]
+                    if not kids:
+                        break
+                    k = kids[0]
+                gd = grp.get("gravityDir", {"x": 0, "y": -1, "z": 0})
+                js = [{"node": n, "hitRadius": grp.get("hitRadius", 0.02) * s, "stiffness": grp.get("stiffiness", 1.0),
+                       "gravityPower": grp.get("gravityPower", 0), "gravityDir": [gd["x"], gd["y"], gd["z"]],
+                       "dragForce": grp.get("dragForce", 0.4)} for n in chain[:-1]] + [{"node": chain[-1]}]
+                sb["springs"].append({"name": f"{prefix}{name}", "joints": js, "colliderGroups": her_cg, "center": 0})
+        # her hair colour: the donor's hair shading kept, her tone
+        her_hair = next(i for i, m in enumerate(g["materials"]) if "_HAIR" in m["name"] and "HairBack" not in m["name"])
+        tone = None
+        if recolour:
+            ht = g["materials"][her_hair]["pbrMetallicRoughness"]["baseColorTexture"]["index"]
+            hi = np.asarray(self.her.image(ht)).astype(float)
+            tone = np.median(hi[hi[..., 3] > 200][:, :3], 0)
+        # pieces: (material, triangles, positions, normals, uvs, joints, weights); a whole hairstyle also takes the
+        # donor's scalp hair (HairBack, part of its body mesh), since outfits hide her body mesh and its scalp
+        pieces = [(m, t, fit(P), N, UV, J, W) for m, t in parts]
+        if keep is None:
+            head_slot = jnames.index("J_Bip_C_Head")
+            to_hair = np.array([jnames.index(n) if n in jnames else head_slot for n in donor.joints])
+            for mname, t, pr in donor.prims:
+                if "HairBack" in mname:
+                    pieces.append((dg["materials"][pr["material"]], t, fit(donor.P), donor.N, donor.UV, to_hair[donor.J], donor.W))
+        out = []
+        for m, tris, Pf, N, UV, J, W in pieces:
+            used, local = np.unique(tris, return_inverse=True)
+            tex = m.get("pbrMetallicRoughness", {}).get("baseColorTexture", {}).get("index")
+            if tex is None:
+                continue
+            def dark(im, tone=tone):
+                arr = np.asarray(im).astype(float)
+                lum = arr[..., :3].mean(-1)
+                ok = arr[..., 3] > 30
+                mean = lum[ok].mean() if ok.any() else 128
+                k = np.clip(lum / mean, 0, 3) ** 0.85
+                arr[..., :3] = np.clip(tone * k[..., None], 0, 255)
+                return Image.fromarray(arr.astype(np.uint8), "RGBA")
+            new_tex = self.donor_texture(donor, tex, f"{prefix}{name}_{len(out)}", dark if tone is not None else None)
+            mat = self.material(her_hair, f"{prefix}{name}_{len(out)}", new_tex, None, m)
+            Pn = Pf[used].astype(np.float32)
+            prim = {"attributes": {
+                "POSITION": her.add_acc(Pn, "VEC3", 5126),
+                "NORMAL": her.add_acc(N[used].astype(np.float32), "VEC3", 5126),
+                "TEXCOORD_0": her.add_acc(UV[used].astype(np.float32), "VEC2", 5126),
+                "JOINTS_0": her.add_acc(J[used].astype(np.uint16), "VEC4", 5123),
+                "WEIGHTS_0": her.add_acc(W[used].astype(np.float32), "VEC4", 5126)},
+                "indices": her.add_acc(local.astype(np.uint32), "SCALAR", 5125), "material": mat, "mode": 4}
+            acc = g["accessors"][prim["attributes"]["POSITION"]]
+            acc["min"], acc["max"] = Pn.min(0).tolist(), Pn.max(0).tolist()
+            out.append(prim)
+        # (the mesh's own name must not start with the prefix: three names a mesh's parts after it, and the
+        # wardrobe would list and hide each part as a style of its own)
+        g["meshes"].append({"name": f"Mesh_{name}", "primitives": out})
+        g["nodes"].append({"name": f"{prefix}{name}", "mesh": len(g["meshes"]) - 1, "skin": skin_i})
+        g["scenes"][g.get("scene", 0)]["nodes"].append(len(g["nodes"]) - 1)
+        print(f"{prefix}{name}: {len(out)} parts, {len(made)} hair bones, head x{s:.3f}")
+
     def save(self):
         OUT.write_bytes(write_glb(self.her.g, self.her.views))
 
@@ -407,6 +564,10 @@ def main():
             b.outfit(n, OUTFITS[n])
     for n, (file, parts) in EXTRAS.items():
         b.outfit(n, file, only=parts, prefix="Extra_")
+    for n, file in HAIRS.items():
+        b.hairstyle(n, file)
+    for n, (file, marker) in HATS.items():
+        b.hairstyle(n, file, keep=lambda mat, _p, marker=marker: marker in mat, prefix="Extra_", recolour=False)
     b.save()
     print("wrote", OUT, round(OUT.stat().st_size / 1e6, 1), "MB")
 
