@@ -769,7 +769,8 @@ def main(argv: list[str] | None = None):
              + (f"&mode={args.mode}" if args.mode else "") + ("&cursor=0" if args.no_cursor else "")
              + (f"&bubble={bubble_h}" if bubble_h else "")
              + (f"&close_asleep={a.get('close_asleep_after_s', 8)}" if a.get("close_when_asleep", True) else "")
-             + ("" if a.get("seasonal", True) else "&season=0"))
+             + ("" if a.get("seasonal", True) else "&season=0")
+             + ("" if a.get("seasonal_hats", True) else "&hats=0"))
     api = AvatarApi(STATS, f"http://{d.get('host', '127.0.0.1')}:{d.get('port', 8765)}")
     from .screens import side, stage_screen
 

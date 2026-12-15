@@ -8,7 +8,7 @@
  *
  * The extras are small three.js meshes on the head bone (no new model needed) and the
  * headphone rings are recoloured (the "Sanae_Headphones_accent" material from lookalike.py).
- * URL: ?season=0 turns it off; ?date=2026-10-31T23:30 pretends it's that time (for checks).
+ * URL: ?season=0 turns it off; ?hats=0 keeps everything but the holiday hats; ?date=2026-10-31T23:30 pretends it's that time (for checks).
  */
 import * as THREE from "three";
 import type { VRM } from "@pixiv/three-vrm";
@@ -150,6 +150,8 @@ export class Season {
   private key = "";
   look: Look | null = null;
 
+  /** false: no holiday hats (the rest of the seasonal look stays) */
+  hats = true;
   constructor(vrm: VRM, private enabled = true, private fixedDate: Date | null = null) {
     this.head = vrm.humanoid.getRawBoneNode("head");
     if (this.head && vrm.meta?.metaVersion === "1") {   // VRM 1.0 heads face +Z: a turned mount keeps the 0.x placements
@@ -175,7 +177,8 @@ export class Season {
 
   /** Re-check the date (call now and then); rebuilds only when the look changes. */
   update(now: Date = new Date()): Look | null {
-    const look = this.enabled ? lookFor(this.fixedDate ?? now) : null;
+    const full = this.enabled ? lookFor(this.fixedDate ?? now) : null;
+    const look = full && !this.hats ? { ...full, hat: undefined } : full;      // ?hats=0: no holiday hats
     const key = JSON.stringify(look);
     if (key === this.key) return look;
     this.key = key;

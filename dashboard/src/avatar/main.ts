@@ -16,6 +16,7 @@
  *   ?bubble=84   px strip above her for the speech bubble (0 = no bubbles)
  *   ?close_asleep=8  models asleep this long (s) -> close the window (0 = never); Sanae reopens it
  *   ?season=0    no seasonal looks (hats, clips, late-night bun, sleepy eyes; see season.ts)
+ *   ?hats=0      seasonal looks without the holiday hats
  *   ?date=2026-10-31T23:30   pretend it's then (seasonal looks, for checks)
  *   ?stage=1     her own screen (a small second display she fills): a background, no outline,
  *                touch friendly (tap = talk, double tap = the Sanae app)
@@ -65,6 +66,7 @@ const SCALE = Number(params.get("scale") || 2);
 const BUBBLE = Number(params.get("bubble") || 0);
 const CLOSE_ASLEEP_S = Number(params.get("close_asleep") || 0);
 const SEASON = params.get("season") !== "0";
+const HATS = params.get("hats") !== "0";
 const FAKE_DATE = params.get("date") ? new Date(params.get("date") as string) : null;
 const STAGE = params.get("stage") === "1";
 // her screen beside the laptop: +1 = the laptop is to the right of her screen, -1 = to the left
@@ -350,6 +352,7 @@ loader.load(MODEL, (gltf) => {
   motion = new Motion(v);
   startRoaming();
   season = new Season(v, SEASON, FAKE_DATE);
+  season.hats = HATS;
   updateSeason();
   loadMs = performance.now() - loadStart;
 }, undefined, (err) => { stats.textContent = `couldn't load ${MODEL}: ${err}`; document.body.classList.add("debug"); });
