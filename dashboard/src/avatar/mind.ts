@@ -11,6 +11,9 @@
  * in the morning (7:30-9:00, a little different every day) she wakes, sits up, folds the blanket, gets
  * up, looks out of the window, and puts on the day's outfit (walking out of view to change).
  *
+ * On the sofa she often reads or sketches (pastimes.ts); she stretches after waking up, when she gets up
+ * after a long sit, and now and then in a quiet moment.
+ *
  * You talk to her (step 5 of the plan): she reacts at once (a turn of the head) and then
  *   - at the window: turns to you and talks from there;
  *   - on the sofa: stays sitting (sits up if she was lying) and talks from there;
@@ -21,6 +24,7 @@ import * as THREE from "three";
 import type { Behaviour } from "./behaviour";
 import type { Blanket } from "./blanket";
 import type { Motion } from "./motion";
+import type { Pastimes } from "./pastimes";
 import type { Place, Roamer } from "./roam";
 
 export type Weather = { now?: number; high?: number; code?: number; rain?: number; wind?: number; unit?: string } | null;
@@ -36,6 +40,8 @@ export type MindDeps = {
   dailyOutfit: () => Promise<string>;
   wearing: () => string;
   dress: (name: string) => void;
+  /** reading / sketching on the sofa, stretching (pastimes.ts) */
+  pastimes?: Pastimes;
 };
 
 type Act = {
@@ -73,6 +79,7 @@ export class Mind {
   private talkEndedAt = -999;
   private dressedDay = "";
   private moving = false;                                  // walking over to you to talk
+  private satAt = -1;                                      // when she sat down on the sofa (t)
 
   constructor(private d: MindDeps) {
     const r = d.roamer;
@@ -80,7 +87,7 @@ export class Mind {
       { name: "window", secs: [40, 130], score: () => 0.6 + this.curiosity * 0.8 + this.windowPull(),
         start: () => r.leanAtWindow() },
       { name: "sofa", secs: [70, 240], score: () => 0.4 + this.coziness * 0.9 + (1 - this.energy) * 0.8,
-        start: () => r.sit() },
+        start: () => { this.satAt = this.t; r.sit(() => this.pastime()); } },
       { name: "shelf", secs: [18, 40], score: () => 0.35 + this.boredom * 0.7 + this.curiosity * 0.3,
         start: () => r.goTo("shelf", () => this.once("interact", 0.5)) },
       { name: "plant", secs: [12, 22], score: () => 0.2 + this.boredom * 0.4,
@@ -102,6 +109,15 @@ export class Mind {
     if (RAINY(w?.code) || SNOWY(w?.code)) p += 0.7;
     if (now.getHours() >= 7 && now.getHours() < 10) p += 0.3;
     return p;
+  }
+
+  /** Sat down on the sofa: often a book or her sketchbook (not late at night: she's winding down). */
+  private pastime() {
+    const p = this.d.pastimes;
+    if (!p || this.act !== "sofa") return;
+    const roll = Math.random(), late = this.hours() >= 22.5;
+    if (roll < (late ? 0.5 : 0.4)) p.start("read");
+    else if (!late && roll < 0.7) p.start("draw");
   }
 
   private once(clip: string, fade: number) {
@@ -155,6 +171,7 @@ export class Mind {
     this.act = "talk";
     b.gazeAt = null;                                       // eyes on you
     b.dozing = 0;
+    this.d.pastimes?.stop();                               // the book goes down
     if (this.sleeping) { this.sleeping = false; this.napping = false; this.d.blanket.target = 0; }
     if (r.state === "lie" || r.state === "lying_down") {
       r.sitUp(() => { m.play("sit_talk", { fade: 0.5 }); m.release = TALK_HEAD; });
@@ -185,7 +202,14 @@ export class Mind {
     this.recent = [choice.name, ...this.recent].slice(0, 2);
     this.until = now + rand(choice.secs[0], choice.secs[1]) * (this.hours() >= 21 || this.hours() < 2 ? 1.4 : 1);
     this.d.motion.release = {};
-    choice.start();
+    const p = this.d.pastimes;
+    const longSit = this.d.roamer.state === "sit" && this.satAt >= 0 && this.t - this.satAt > 90 && choice.name !== "sofa";
+    p?.stop();
+    if (longSit && p && Math.random() < 0.6) {             // a stretch before she gets up
+      p.stretch();
+      setTimeout(() => { if (this.act === choice.name) choice.start(); }, 4200);
+    } else choice.start();
+    if (choice.name !== "sofa") this.satAt = -1;
     if (choice.name === "sofa") this.boredom *= 0.5;
     if (choice.name === "window") this.curiosity *= 0.4;
     this.boredom *= 0.6;
@@ -197,6 +221,7 @@ export class Mind {
     this.napping = nap;
     this.act = nap ? "nap" : "sleep";
     b.gazeAt = null;
+    this.d.pastimes?.stop();
     r.lieDown(() => {
       if (!nap || this.cold()) {
         blanket.drape(r.vrmRef, r.meta.sofa.seat_y, r.meta.sofa.x0 + 0.12);
@@ -214,7 +239,8 @@ export class Mind {
     this.act = "waking";
     r.sitUp(() => {
       m.play("sit_idle", { fade: 0.4 });
-      setTimeout(() => this.dressForTheDay(() => { this.act = null; this.until = 0; }), 4000);
+      setTimeout(() => this.d.pastimes?.stretch(), 900);     // a big morning stretch
+      setTimeout(() => this.dressForTheDay(() => { this.act = null; this.until = 0; }), 5500);
     });
   }
 
@@ -248,6 +274,7 @@ export class Mind {
     // eyes: shut while asleep, out of the window, where she's going; on you otherwise
     b.dozing += ((this.sleeping && r.state === "lie" ? 1 : 0) - b.dozing) * Math.min(1, dt * 1.5);
     this.d.blanket.update(dt);
+    this.d.pastimes?.update(dt);
     if (!this.talking) b.gazeAt = this.gaze();
     if (this.talking) return;
     if (this.t - this.talkEndedAt < 20) return;            // a moment after talking: she stays where she is
@@ -266,7 +293,10 @@ export class Mind {
     if (this.act && Math.random() < 0.35) {              // sometimes just a quiet moment where she is
       this.act = null;
       this.pauseUntil = now + rand(15, 50);
-      if (r.state === "stand") r.standFree();
+      if (r.state === "stand") {
+        r.standFree();
+        if (Math.random() < 0.15) setTimeout(() => this.d.pastimes?.stretch(), 1200);
+      }
       return;
     }
     this.pick();
@@ -274,6 +304,8 @@ export class Mind {
 
   private gaze(): THREE.Vector3 | null {
     const r = this.d.roamer;
+    const page = this.d.pastimes?.lookAt;
+    if (page) return page;                                 // reading / sketching: eyes on the page
     const head = r.head;
     if (r.state === "walk") return head.clone().add(new THREE.Vector3(Math.sin(r.yaw) * 2, -0.25, Math.cos(r.yaw) * 2));
     if (r.state === "lean" || r.place === "window") return new THREE.Vector3(r.meta.window.x, 1.45, -4);

@@ -44,6 +44,7 @@ import { Motion } from "./motion";
 import { RoomView, Roamer, type Place } from "./roam";
 import { WeatherMood } from "./weather";
 import { Hangout } from "./hangout";
+import { Pastimes } from "./pastimes";
 
 const params = new URLSearchParams(location.search);
 const LOOK = params.get("look") ?? "toon";           // "3d": lit like a real figure (lifelike.ts)
@@ -143,6 +144,7 @@ let mind: Mind | null = null;
 let talkForce: boolean | null = null;          // checks: pretend she's being talked to
 let weatherNow: Weather = null;
 let weatherMood: WeatherMood | null = null;
+let pastimes: Pastimes | null = null;
 // checks: ?weather={"now":95,"code":0,"wind":30} pretends that's the weather
 const FAKE_WEATHER: Weather = params.get("weather") ? JSON.parse(params.get("weather") as string) : null;
 if (FAKE_WEATHER) weatherNow = FAKE_WEATHER;
@@ -158,6 +160,7 @@ function startRoaming() {
   sc.left = -1.1; sc.right = 1.1; sc.top = 1.3; sc.bottom = -1.3; sc.near = 0.1; sc.far = 12;
   sc.updateProjectionMatrix();
   roamer.ready();                                // she stands in her own pose until she goes somewhere
+  pastimes = new Pastimes(vrm, motion, behaviour!, scene);
   weatherMood = new WeatherMood({
     roamer, motion, behaviour: behaviour!, camera, scene, hair: hairAir,
     weather: () => weatherNow, now: () => FAKE_DATE ?? new Date(),
@@ -177,6 +180,7 @@ function startRoaming() {
     dailyOutfit: async () => (await api()?.daily_outfit?.(closet(v).outfit)) ?? "",
     wearing: () => WORN.outfit,
     dress: (name) => { WORN.outfit = wear(v, "outfit", name); },
+    pastimes: pastimes!,
   });
 }
 let season: Season | null = null;
@@ -231,6 +235,8 @@ let captureLabel = "";
     if (what) weatherMood?.react(what);
     return weatherMood?.last ?? null;
   },
+  // checks: "read" / "draw" / "stretch" / "stop"
+  pastime: (what: string) => { if (what === "stretch") pastimes?.stretch(); else if (what === "stop") pastimes?.stop(); else pastimes?.start(what as "read" | "draw"); return pastimes?.now ?? null; },
   // checks: a tap at window pixels (what it did), or where a tap would land ("head" / "body" / null)
   tap: (x: number, y: number) => { hangout?.tap(x, y); return hangout?.last ?? null; },
   hit: (x: number, y: number) => hangout?.where(x, y) ?? null,
@@ -448,6 +454,7 @@ function frame(now: number) {
       mind.update(dt, !!link.asleep);                         // what she feels like doing (her own screen)
     }
     weatherMood?.update(dt);                                    // hot, cold, rain, wind (weather.ts)
+    if (!mind) pastimes?.update(dt);                            // (checks without the mind: the mind updates it)
     roamer?.update(dt);                                         // where she is in her room, what her body does
     motion?.update(dt);                                         // walking, sitting...: over Behaviour's pose
     // expressions, look-at, spring bones (hair). Soft hair springs overshoot on long steps (a slow frame,

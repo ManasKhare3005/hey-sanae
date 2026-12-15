@@ -16,11 +16,14 @@
  *   cover_face  hands up over the face, head down, eyes shut (embarrassed, [cover_face])
  *   fan     fanning her face with her hand (a hot day, weather.ts)
  *   hug     arms wrapped round herself, a little shiver (a cold morning, weather.ts)
+ *   stretch arms up over her head, leaning back, eyes shut (waking up, getting up off the sofa)
+ *   read    held: a book in both hands in front of her, head down (pastimes.ts)
+ *   draw    held: a sketchbook in her left hand, the right hand sketching in small strokes (pastimes.ts)
  */
 
 import type { Channel } from "./face";
 
-export type GestureName = "wave" | "nod" | "shake" | "shrug" | "chin" | "bounce" | "tilt" | "cheer" | "cover_face" | "fan" | "hug";
+export type GestureName = "wave" | "nod" | "shake" | "shrug" | "chin" | "bounce" | "tilt" | "cheer" | "cover_face" | "fan" | "hug" | "stretch" | "read" | "draw";
 export type Vec3 = [number, number, number];
 export type Bones = Partial<Record<ArmBone, Vec3>>;
 
@@ -191,10 +194,64 @@ export const GESTURES: Record<GestureName, Def> = {
       };
     },
   },
+  stretch: {
+    dur: 3.8, easeIn: 0.7, easeOut: 0.9,
+    pose: (t) => {
+      const sway = Math.sin(t * TAU * 0.35) * 0.05;
+      return {
+        arms: {
+          rightUpperArm: [0, 0.25, 1.25 + sway],
+          rightLowerArm: [0, 0.35, 0.45],
+          rightHand: [0, 0, 0.3],
+          leftUpperArm: [0, -0.25, -1.25 + sway],
+          leftLowerArm: [0, -0.35, -0.45],
+          leftHand: [0, 0, -0.3],
+        },
+        head: [-0.16, 0, sway],
+        lean: -0.07,
+        face: { eyeSmile: 0.95, browSoft: 0.5, browSad: 0.2 },
+      };
+    },
+  },
+  read: {
+    dur: 0, hold: true, easeIn: 0.8, easeOut: 0.7,
+    pose: (t) => ({
+      arms: {
+        rightUpperArm: [0, 0.55, -1.15],
+        rightLowerArm: [0, 1.95, 0.35],
+        rightHand: [0, 0, -0.3],
+        leftUpperArm: [0, -0.55, 1.15],
+        leftLowerArm: [0, -1.95, -0.35],
+        leftHand: [0, 0, 0.3],
+      },
+      head: [0.32, 0.03 * Math.sin(t * 0.4), 0],      // eyes on the page, drifting along the lines
+      face: { mouthClose: 0.6, browSoft: 0.2 },
+    }),
+  },
+  draw: {
+    dur: 0, hold: true, easeIn: 0.8, easeOut: 0.7,
+    pose: (t) => {
+      // short strokes with pauses, like sketching
+      const on = Math.sin(t * 0.9) > -0.3 ? 1 : 0.2;
+      const a = t * TAU * 2.4;
+      return {
+        arms: {
+          leftUpperArm: [0, -0.45, 1.15],
+          leftLowerArm: [0, -1.6, -0.3],
+          leftHand: [0, 0, 0.25],
+          rightUpperArm: [0, 0.8, -1.08],
+          rightLowerArm: [0, 1.85 + 0.06 * Math.sin(a) * on, -0.05],
+          rightHand: [0.12 * Math.sin(a) * on, 0, 0.1 * Math.cos(a * 0.5) * on],
+        },
+        head: [0.36, -0.05, 0.04],
+        face: { mouthClose: 0.7, eyeFocus: 0.15 },
+      };
+    },
+  },
 };
 
 /** Gestures that use the arms (they play one after another); the rest are quick head moves. */
-export const ARM_GESTURES = new Set<GestureName>(["wave", "shrug", "cheer", "cover_face", "fan", "hug"]);
+export const ARM_GESTURES = new Set<GestureName>(["wave", "shrug", "cheer", "cover_face", "fan", "hug", "stretch"]);
 
 /**
  * Talking hands: while he speaks a longer sentence he may bring one or both forearms up in front
