@@ -3,7 +3,8 @@
     python scripts/sanae3d/lily_restyle.py
 
 Reads data/avatar-candidates/lily/lily.vrm (download it yourself from https://booth.pm/en/items/6661966),
-writes dashboard/public/avatar/lily-sanae.vrm (gitignored, like every model file). Sanae's colours are read
+writes dashboard/public/avatar/lily-sanae.base.vrm (gitignored, like every model file; lily_wardrobe.py then adds
+Sanae's wardrobe and writes lily-sanae.vrm). Sanae's colours are read
 from dashboard/public/avatar/sanae-v2.vrm, so the two always match:
   hair   white/lavender -> her dark hair tone, Lily's own shading kept (lum ratio^0.85, as outfits_v2 does)
   eyes   blue-violet irises -> her iris colour, light and dark kept
@@ -23,7 +24,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "data" / "avatar-candidates" / "lily" / "lily.vrm"
 HER = ROOT / "dashboard" / "public" / "avatar" / "sanae-v2.vrm"
-OUT = ROOT / "dashboard" / "public" / "avatar" / "lily-sanae.vrm"
+OUT = ROOT / "dashboard" / "public" / "avatar" / "lily-sanae.base.vrm"   # lily_wardrobe.py adds the wardrobe -> lily-sanae.vrm
 
 
 class Glb:

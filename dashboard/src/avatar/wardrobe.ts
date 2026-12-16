@@ -29,7 +29,10 @@ const LABEL: Record<string, string> = {
   "extra:none": "None", "extra:catears": "Cat ears", "extra:wolf": "Wolf ears + tail", "extra:witch_hat": "Witch hat",
 };
 // the clothes she was built with (outfit "varsity"): parts of her body mesh, by material
-const BUILT_IN = /^Sanae_(Jacket|Skirt)/;
+// (Sanae's jacket and skirt; Lily's blouse, dress, stockings, boots and her hat/glasses toggles)
+const BUILT_IN = /^Sanae_(Jacket|Skirt)|^(clothes0\d[A-Z]?|pantyhose|FBI|hat01|glasses)_mtoon$/;
+// her own hair by material, for models whose hair isn't a mesh of its own (Lily's hair0N_mtoon)
+const OWN_HAIR = /^hair0\d_mtoon$/;
 
 const nice = (kind: Kind, name: string) =>
   LABEL[`${kind}:${name}`] ?? name.replace(/[_-]+/g, " ").replace(/^\w/, (c) => c.toUpperCase());
@@ -67,7 +70,7 @@ export function wear(v: VRM, kind: Kind, name: string): string {
   v.scene.traverse((o) => {
     if (kind === "hair" && o.name === "Headphones" && !grown) { o.scale.setScalar(lift); grown = true; }
     if (o.name.startsWith(PREFIX[kind])) o.visible = o.name === PREFIX[kind] + pick;
-    else if (kind === "hair" && (o.name.startsWith("Hair001") || o.name === "Hair")) o.visible = pick === DEFAULT.hair;   // her own hair
+    else if (kind === "hair" && (o.name.startsWith("Hair001") || o.name === "Hair" || ((o as THREE.Mesh).isMesh && OWN_HAIR.test(materialName(o))))) o.visible = pick === DEFAULT.hair;   // her own hair
     else if (kind === "outfit" && (o as THREE.Mesh).isMesh && (BUILT_IN.test(materialName(o)) || (own && inBody(o)))) o.visible = pick === DEFAULT.outfit;
   });
   return pick;
