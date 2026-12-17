@@ -3,7 +3,8 @@
  *   tap her head          a head pat: eyes shut, a smile, "ehehe~" (silent, in her bubble); lots of pats: shy
  *   tap her anywhere else talk to her, as before (she listens)
  *   poke her a lot        (4 taps on her within 5 s) "hey!", a pout
- *   tap her asleep        she stirs ("mmh... five more minutes"); tap again within 10 s to wake her and talk
+ *   tap her asleep        taps 1-3 (within 20 s of each other): sleepy mumbles ("mmh... five more minutes"),
+ *                         she stays asleep; the 4th wakes her for real (she sits up, stretches, stays up)
  *   tap the room          she glances over at where you tapped
  *   the thought button    "what's on your mind?": she tells you out loud (Sanae: /api/avatar/share), then
  *                         listens for your answer without the wake word
@@ -17,13 +18,22 @@ import type { Bubble } from "../live2d/bubble";
 const PAT = ["ehehe~", "hehe", "mm~ ♪", "ehehe, hi", "♪"];
 const SHY = ["o-okay, that's enough…", "you're messing up my hair!", "hey… that's embarrassing"];
 const POKE = ["hey! what was that for~", "hey!", "mou… stop poking"];
-const STIR = ["mmh… five more minutes…", "zz… huh?…", "mm…"];
-const SLEEP_PAT = ["mm… ♪", "…ehehe…"];
+// sleepy lines by tap: the first barely stirs, the third is begging; the 4th tap wakes her (WOKEN)
+const STIR = [
+  ["mm…", "zz… huh?…", "mm… ♪", "…ehehe…"],
+  ["mmh… five more minutes…", "five more minutes…", "nnh… 's still dark…"],
+  ["just… five more minutes… please…", "mmh… lemme sleep…", "nooo… five more…"],
+];
+const WOKEN = ["…okay, okay, I'm up…", "hnn… fine, I'm awake… hi", "*yawn*… you win… hi"];
 const pick = (a: string[]) => a[Math.floor(Math.random() * a.length)];
 
 type Deps = {
   vrm: VRM; camera: THREE.Camera; behaviour: Behaviour; bubble: Bubble | null;
   sleeping: () => boolean;
+  /** wake her for real (the 4th tap while she sleeps) */
+  wake: () => void;
+  /** a tap while she's up: keeps her up a while at night */
+  touched: () => void;
   listen: () => void;
   /** look at a point on the screen (window-height units from her head, as the mouse) or stop (null) */
   glance: (x: number | null, y?: number) => void;
@@ -33,7 +43,7 @@ type Deps = {
 export class Hangout {
   private pats: number[] = [];
   private pokes: number[] = [];
-  private stirredAt = -1e9;
+  private sleepTaps: number[] = [];
   private glanceTimer = 0;
   readonly button: HTMLButtonElement;
   /** for checks: what the last tap did */
@@ -53,9 +63,25 @@ export class Hangout {
     const where = this.where(x, y);
     const now = performance.now();
     const b = this.d.behaviour;
+    if (where && this.d.sleeping()) {                      // head or body: sleepy until the 4th tap
+      this.sleepTaps = [...this.sleepTaps.filter((t) => now - t < 20_000), now];
+      const n = this.sleepTaps.length;
+      if (n >= 4) {
+        this.sleepTaps = [];
+        this.d.wake();
+        b.setEmotion("sleepy", 6000);
+        this.say(pick(WOKEN), 3200);
+        this.last = "wake";
+        return;
+      }
+      b.setEmotion("sleepy", 3000);
+      this.say(pick(STIR[n - 1]), 2600);
+      this.last = `stir${n}`;
+      return;
+    }
+    if (where) this.d.touched();
     if (where === "head") {
       this.pats = [...this.pats.filter((t) => now - t < 8000), now];
-      if (this.d.sleeping()) { this.say(pick(SLEEP_PAT)); this.last = "sleep_pat"; return; }
       const shy = this.pats.length >= 4;
       b.setEmotion(shy ? "shy" : "laugh", 2600);
       if (!shy) b.gesture("nod");
@@ -64,13 +90,6 @@ export class Hangout {
       return;
     }
     if (where === "body") {
-      if (this.d.sleeping() && now - this.stirredAt > 10_000) {
-        this.stirredAt = now;
-        b.setEmotion("sleepy", 3000);
-        this.say(pick(STIR), 2600);
-        this.last = "stir";
-        return;
-      }
       this.pokes = [...this.pokes.filter((t) => now - t < 5000), now];
       if (this.pokes.length >= 4) {
         this.pokes = [];

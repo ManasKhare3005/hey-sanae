@@ -344,6 +344,8 @@ loader.load(MODEL, (gltf) => {
     hangout = new Hangout({
       vrm: v, camera, behaviour: b, bubble,
       sleeping: () => !!mind?.sleeping,
+      wake: () => mind?.wakeForYou(),
+      touched: () => mind?.keepUp(),
       listen: () => { b.wake(); api()?.listen?.(); },
       glance: (x, y = 0) => { lookOverride = x === null ? null : [x, y]; },
       share: async () => (await api()?.share?.()) ?? false,

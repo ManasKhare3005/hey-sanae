@@ -7,9 +7,11 @@
  * time; the window wins at sunrise/sunset and in rain), coziness (cold, rain, evenings: the sofa),
  * company (grows after you've talked; she stays near the front for a while).
  *
- * Night: from 23:30 she lies down on the sofa and sleeps (a blanket when it's cold, rainy or winter);
- * in the morning (7:30-9:00, a little different every day) she wakes, sits up, folds the blanket, gets
- * up, looks out of the window, and puts on the day's outfit (walking out of view to change).
+ * Night: from 23:30 she lies down on the sofa and sleeps (a blanket when it's cold, rainy or winter)
+ * until 7:00; then she wakes, sits up, folds the blanket, gets up, looks out of the window, and puts on
+ * the day's outfit (walking out of view to change). Taps while she sleeps only get sleepy mumbles
+ * (hangout.ts); the 4th tap wakes her for real: she sits up, stretches and stays up while you're around,
+ * then goes back to bed after STAY_UP_S with nothing from you.
  *
  * On the sofa she often reads or sketches (pastimes.ts); she stretches after waking up, when she gets up
  * after a long sit, and now and then in a quiet moment.
@@ -57,6 +59,8 @@ const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const clamp = (v: number) => Math.max(0, Math.min(1, v));
 
 const BED_AT = 23.5;                                      // she goes to bed at 11:30 PM
+const WAKE_AT = 7;                                        // and sleeps until 7:00 AM
+const STAY_UP_S = 20 * 60;                                // tapped awake at night: back to bed after 20 quiet min
 
 export class Mind {
   energy = 1;
@@ -80,6 +84,7 @@ export class Mind {
   private dressedDay = "";
   private moving = false;                                  // walking over to you to talk
   private satAt = -1;                                      // when she sat down on the sofa (t)
+  private upUntil = -1;                                    // woken at night by your taps: up until this (t)
 
   constructor(private d: MindDeps) {
     const r = d.roamer;
@@ -139,9 +144,21 @@ export class Mind {
   /** Bedtime: from 23:30 every night (laptop awake or not) until her wake time in the morning. */
   private bedtime(): boolean {
     const day = this.day();
-    if (day !== this.wakeDay) { this.wakeDay = day; this.wakeAt = rand(7.5, 9.0); }
+    if (day !== this.wakeDay) { this.wakeDay = day; this.wakeAt = WAKE_AT; }
+    if (this.t < this.upUntil) return false;               // you woke her: she stays up a while
     const h = this.hours();
     return h >= BED_AT || h < this.wakeAt;
+  }
+
+  /** You tapped her awake at night (hangout.ts, the 4th tap): up for real, until you leave her be. */
+  wakeForYou() {
+    this.upUntil = this.t + STAY_UP_S;
+    if (this.sleeping && !this.napping) this.wakeUp(false);
+  }
+
+  /** Anything from you while she's up at night keeps her up a while longer. */
+  keepUp() {
+    if (this.t < this.upUntil) this.upUntil = this.t + STAY_UP_S;
   }
 
   // ----- talking -----
@@ -153,6 +170,7 @@ export class Mind {
     if (on) this.startTalk();
     else {
       this.talkEndedAt = this.t;
+      this.keepUp();
       this.d.hold(0);
       this.moving = false;
       this.d.motion.release = {};
@@ -230,7 +248,7 @@ export class Mind {
     });
   }
 
-  private wakeUp() {
+  private wakeUp(morning = true) {
     const { roamer: r, blanket, behaviour: b, motion: m } = this.d;
     this.sleeping = false;
     this.napping = false;
@@ -240,7 +258,8 @@ export class Mind {
     r.sitUp(() => {
       m.play("sit_idle", { fade: 0.4 });
       setTimeout(() => this.d.pastimes?.stretch(), 900);     // a big morning stretch
-      setTimeout(() => this.dressForTheDay(() => { this.act = null; this.until = 0; }), 5500);
+      const up = () => { this.act = null; this.until = 0; };
+      setTimeout(() => (morning ? this.dressForTheDay(up) : up()), 5500);   // no changing clothes at 2 AM
     });
   }
 
