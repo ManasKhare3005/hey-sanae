@@ -4955,3 +4955,26 @@ def test_find_files_skips_hidden_files(tmp_path, monkeypatch):
     reg = make_registry(tmp_path)
     out = reg.run("find_files", {"query": "passwords"})
     assert "passwords-for-class.txt" in out and ".secret" not in out and ".passwords-old" not in out
+
+
+def test_she_doesnt_circle_back_to_work():
+    from sanae.worktalk import NOTE_ALREADY, NOTE_DROP, NOTE_OFF, OPENER_ALREADY, WorkTalk, denies_work
+
+    clock = [1797540000.0]
+    w = WorkTalk(None, clock=lambda: clock[0])
+    openers = ["[happy] Hope the mockups are going easier now. Did that break happen yet?"]
+    # 2026-12-17: "you look cute" after work openers -> stay on it, no assessment question
+    assert w.note("Hey, you look cute.", openers) == NOTE_ALREADY
+    assert w.note("Hey, you look cute.", ["[happy] Hi! Sent you a cat pic."]) is None
+    # they bring work up themselves: no note
+    assert w.note("ugh the interview prep is killing me", openers) is None
+    # "I don't have any assessment right now" -> off for the rest of the day, openers too
+    assert denies_work("I don't have any assessment right now.")
+    assert not denies_work("I don't have any snacks left")
+    assert w.note("I don't have any assessment right now.", openers) == NOTE_DROP
+    assert w.note("what should we do", []) == NOTE_OFF
+    assert w.opener_note([]) is not None
+    clock[0] += 86400                                        # next day: back to normal
+    assert w.note("what should we do", []) is None
+    assert w.opener_note(openers) == OPENER_ALREADY
+    assert w.opener_note(["[happy] Rainy day vibes!"]) is None

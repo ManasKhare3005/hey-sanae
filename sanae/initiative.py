@@ -482,6 +482,10 @@ class Initiative:
     def recent_lines(self, n: int = 6) -> list[str]:
         return [x["text"] for x in self._kv("said", [])[-n:]]
 
+    def lines_today(self) -> list[str]:
+        today = dt.datetime.fromtimestamp(self.clock()).date().isoformat()
+        return [x["text"] for x in self._kv("said", []) if x.get("day") == today]
+
     def _said_today(self) -> int:
         today = dt.datetime.fromtimestamp(self.clock()).date().isoformat()
         return sum(1 for x in self._kv("said", []) if x.get("day") == today and x.get("kind") not in EXEMPT)

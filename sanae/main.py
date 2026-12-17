@@ -639,6 +639,9 @@ def companion_mind(ctx, persona, bus, llm=None, model: str | None = None):
     ctx.diary = Diary(mem) if sup.get("diary", True) else None
     ctx.listener = Listener() if sup.get("venting", True) else None
     ctx.taste = Taste(mem) if sup.get("taste", True) else None
+    from .worktalk import WorkTalk
+
+    ctx.worktalk = WorkTalk(mem)                      # not everything is about work (worktalk.py)
     ctx.comfort = None
     com = sup.get("comfort", {}) if isinstance(sup.get("comfort", {}), dict) else {}
     if sup.get("comfort", True) is not False and com.get("enabled", True):
@@ -748,6 +751,9 @@ def companion_mind(ctx, persona, bus, llm=None, model: str | None = None):
         if ctx.taste is not None:                     # their reaction to her last reply tunes how she talks
             ctx.taste.react(user_text, recent[-1] if recent else None, getattr(ctx, "was_cut", False))
             out += [n for n in ctx.taste.notes() if not (comfort and "teasing" in n)]   # easing back: no teasing push
+        work = ctx.worktalk.note(user_text, recent) if getattr(ctx, "worktalk", None) is not None else None
+        if work:
+            out.append(work)
         if likes:
             note = likes_note(recent, likes)
             if note:
@@ -837,6 +843,11 @@ def start_initiative(cfg, ctx, llm, agent, bus, say, busy):
         reflect = getattr(ctx, "reflect", None)
         lessons = reflect.note() if reflect is not None else None
         out = [f"({lessons}.)"] if lessons else []
+        work = getattr(ctx, "worktalk", None)
+        if work is not None and "ini" in holder:
+            w = work.opener_note(holder["ini"].lines_today())
+            if w:
+                out.append(w)
         if ctx.mood is None:
             return out
         ctx.mood.tick()
