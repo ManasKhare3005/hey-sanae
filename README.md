@@ -7,7 +7,8 @@
 **A voice companion that lives on your laptop, with her own face, memory and opinions.**
 
 Say "Hey Sanae" and she listens, acts on your laptop and phone, and answers out loud.<br>
-She remembers your days, notices when you sound flat, and sometimes speaks first.
+She remembers your days, notices when you sound flat, and sometimes speaks first.<br>
+On a small second screen she lives in her own 3D room, even when you're not talking to her.
 
 [What she does](#what-she-does) · [Screenshots](#screenshots) · [Architecture](#architecture) · [Setup](#setup) · [Benchmarks](#benchmarks) · [Full feature tour](docs/FEATURES.md)
 
@@ -15,7 +16,7 @@ She remembers your days, notices when you sound flat, and sometimes speaks first
 ![Kotlin](https://img.shields.io/badge/Kotlin-Compose-7F52FF?logo=kotlin&logoColor=white)
 ![React](https://img.shields.io/badge/React-TypeScript-3178C6?logo=react&logoColor=white)
 ![Ollama](https://img.shields.io/badge/LLM-Ollama-000000?logo=ollama&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-479%20passing-2EA44F)
+![Tests](https://img.shields.io/badge/tests-592%20passing-2EA44F)
 ![Platform](https://img.shields.io/badge/Windows%20%C2%B7%20Android%20%C2%B7%20Wear%20OS-555555)
 
 </div>
@@ -27,7 +28,8 @@ She remembers your days, notices when you sound flat, and sometimes speaks first
 
 | | |
 |---|---|
-| **Talk** | Wake word or Ctrl+Alt+Y, one running conversation, follow-ups without the wake word, interrupt her mid-sentence, a voice that follows her mood |
+| **Talk** | Wake word or Ctrl+Alt+Y, one running conversation, follow-ups without the wake word, interrupt her mid-sentence, an expressive cloned voice that follows her mood (with real giggles) |
+| **Live on her own screen** | Plug in a small monitor and she gets her own 3D room: she wanders, reads and sketches on the sofa, watches the real weather through the window, picks an outfit each morning, and sleeps from 11:30 PM to 7 AM. Tap to pat or poke her; she only wakes up properly on the 4th tap |
 | **Be a friend** | Learns what you like and what's coming up, keeps a diary, listens when you vent, studies with you, plays games, and starts conversations when the moment fits |
 | **Game with you** | Finds the games you have installed (Steam, Epic, GOG, Xbox), gets out of the GPU's way while you play, keeps your play time, asks how far you got and never spoils past it |
 | **Run your laptop** | Apps, media, volume, files, screenshots and power, plus web search that reads the pages and her own Chrome window to click around in |
@@ -103,9 +105,9 @@ flowchart TD
     BRAIN -->|"background writing:<br/>summaries, diary, memory"| BGM["qwen3:8b, local<br/>Claude while a game has the GPU"]
 
     SAFE --> TOOLS["160+ tools: laptop, web, browser, calendar,<br/>reminders, notes, code, phone, games"]
-    SAFE --> TTS["Piper voice, on the CPU"]
+    SAFE --> TTS["Qwen3-TTS voice clone on the GPU<br/>Piper on the CPU as fallback"]
     TTS --> SPK[Speakers]
-    TTS -->|"loudness + mouth shapes"| AVATAR["3D avatar: three.js + VRM<br/>on the integrated GPU"]
+    TTS -->|"loudness + mouth shapes"| AVATAR["3D avatar: three.js + VRM<br/>on the integrated GPU<br/>desktop corner or her own room"]
 
     TOOLS <--> DB[("SQLite + bge-small embeddings")]
     BG["Background: initiative, friend memory,<br/>diary, reading, reminders"] <--> DB
@@ -168,7 +170,18 @@ copy personal.example.yaml personal.yaml                 # your name and city (i
 .\.venv\Scripts\python -m sanae.avatar.lookalike         # build her 3D model from VRoid's sample
 cd dashboard; npm run build; cd ..                       # put the model into the dashboard build
 .\run.bat --enroll-voice                                 # record your voice once for voice ID
+powershell -File scripts\setup_voice.ps1                # optional: her expressive voice (Qwen3-TTS, own venv)
 ```
+
+**Lily as her body (optional).** Her current look is sweet.nya's free model Alice Lily, restyled with Sanae's hair and eyes and given Sanae's whole wardrobe. Download Lily from [Booth](https://booth.pm/en/items/6661966) into `data/avatar-candidates/lily/`, then:
+
+```powershell
+.\.venv\Scripts\python scripts\sanae3d\outfits_v2.py      # Sanae + every outfit, hairstyle and extra
+.\.venv\Scripts\python scripts\sanae3d\lily_restyle.py    # Lily in Sanae's colours
+.\.venv\Scripts\python scripts\sanae3d\lily_wardrobe.py   # the wardrobe moved onto Lily's body
+```
+
+and set `avatar.model: avatar/lily-sanae.vrm` in `config.yaml`. `avatar.seasonal_hats: false` keeps the holiday hats off her.
 
 To go fully local, set `brain.chat` and `brain.cloud` to `false` in `config.yaml`. Add passwords and feed links, such as the Gmail app password or Canvas calendar URL, to `secrets.yaml`, which is also ignored by git.
 
@@ -212,7 +225,7 @@ The dashboard is at http://127.0.0.1:8765. Ollama must be running.
 | She doesn't notice you talking | Lower `audio.vad_sensitivity`, or set `audio.input_device` |
 | She talks too much or too little | Set `chattiness` and quiet hours in `persona.yaml` |
 | "Can't reach Ollama" | Open the Ollama app, or run `ollama serve` |
-| Robotic voice | The Piper voice is missing, so re-run `setup.ps1`. (Kokoro is there too, as `tts.engine: kokoro`: more natural, but ~9x the CPU) |
+| Robotic voice | She's on the Piper fallback: run `scripts\setup_voice.ps1` for the Qwen3-TTS voice, and check that nothing else holds the GPU (her voice steps aside for games). The first sentence after start-up is Piper while the voice model loads |
 | She mishears names | Say them once in a typed or spoken sentence; mid-chat she uses the conversation as a hint. Add tricky ones to `stt.prompt` |
 | A game isn't detected | Add its folder to `game_mode.folders` (or its exe to `game_mode.games`) in `config.yaml` |
 | Slow replies with the local model | Another app is using the GPU, so the GPU guard moved her to the CPU. That's on purpose; she speeds up when it's free |
@@ -331,7 +344,7 @@ config.yaml       everything else
 ## Development
 
 ```powershell
-.\.venv\Scripts\python -m pytest -q              # 479 tests
+.\.venv\Scripts\python -m pytest -q              # 592 tests
 cd dashboard; npm run build                      # dashboard
 android\build.ps1 -NoInstall                     # phone and watch apps
 android\gradlew testDebugUnitTest                # Kotlin logic and screen snapshots
@@ -363,8 +376,11 @@ Mark anything destructive or outward-facing `risky=True` with a `confirm` messag
 This repository doesn't have a licence yet, so default copyright applies to its code. The parts below have their own terms:
 
 - **LLMs:** Qwen3 and Qwen3-VL (Apache 2.0), through [Ollama](https://ollama.com). Optional: Claude, through [Claude Code](https://claude.com/claude-code).
-- **Speech:** [faster-whisper](https://github.com/SYSTRAN/faster-whisper), [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), [Piper](https://github.com/rhasspy/piper), Kokoro-82M (Apache 2.0), and Namo Turn Detector (Apache 2.0).
+- **Speech:** [faster-whisper](https://github.com/SYSTRAN/faster-whisper), [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), Qwen3-TTS (Apache 2.0) through [faster-qwen3-tts](https://pypi.org/project/faster-qwen3-tts/), [Piper](https://github.com/rhasspy/piper), Kokoro-82M (Apache 2.0), and Namo Turn Detector (Apache 2.0).
 - **Tone of voice:** audeering's `wav2vec2-large-robust-12-ft-emotion-msp-dim`, **CC BY-NC-SA 4.0, non-commercial use only**.
 - **Avatar:** built from VRoid AvatarSample_A and AvatarSample_B under [VRoid's sample model terms](https://vroid.pixiv.help/hc/en-us/articles/4402394424089). These aren't CC0, and the model and its images can't be redistributed for a fee. The built model isn't committed; the repo holds rendered images of her. This project isn't affiliated with or endorsed by pixiv or VRoid.
+- **Lily:** "Alice Lily" by 今天来点蒸汽波 (sweet.nya), from [Booth](https://booth.pm/en/items/6661966), under the VN3 licence: modifying her and using her in software is allowed, redistributing the model isn't. Thank you! The model isn't committed; you download it yourself.
+- **Wardrobe:** outfits and hairstyles adapted from VRoid Hub models whose terms allow alterations, including the Ao series by siroihakumai.
+- **Her room:** furniture, textures and skies from [Poly Haven](https://polyhaven.com) (CC0); her movements retargeted from Quaternius' [Universal Animation Library](https://quaternius.com) (CC0).
 - **Live2D option:** the Hiyori sample and Cubism Core (Live2D terms), downloaded by `setup.ps1` and not committed.
 - **Also:** [SearXNG](https://github.com/searxng/searxng), [Open-Meteo](https://open-meteo.com), [three.js](https://threejs.org), [three-vrm](https://github.com/pixiv/three-vrm).

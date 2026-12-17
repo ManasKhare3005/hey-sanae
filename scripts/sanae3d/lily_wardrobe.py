@@ -18,8 +18,11 @@ One body-to-body mapping moves every outfit:
   3. clothes poking into Lily's skin are pushed out (outfits_v2.push_out).
   4. weights come from Lily's own skin under the clothes (same body part only; skirts by height over hips
      and both legs), smoothed over the cloth, so the clothes bend exactly like she does.
-Lily keeps her own skin (her body is complete under her clothes): the outfits' skin parts are left out,
-and the wardrobe hides her own clothes (by material: clothes01B/02/01H, pantyhose, ...) while one is worn.
+Lily keeps her own skin (her body is complete under her clothes): of the outfits' skin parts only what's
+painted on comes along (jeans, tights, socks; sheer tights in KEEP_SKIN: the whole legs), and the wardrobe
+hides her own clothes (by material: clothes01B/02/01H, pantyhose, ...) while one is worn.
+Hairstyles and the witch hat ride her head rigidly (scaled by skull width / height / depth) with their own
+bone trees copied under her head bone and their springs as VRM 0.x bone groups.
 """
 from __future__ import annotations
 
