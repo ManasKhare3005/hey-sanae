@@ -429,7 +429,9 @@ def build(cfg, confirm, on_event, bus=None, approvals=None):
     # model then crowded the GPU and her voice paused for seconds
     def talking() -> bool:
         stage = (getattr(getattr(ctx, "bus", None), "state", None) or {}).get("stage") or {}
-        return stage.get("stage") in ("listening to command", "speaking", "thinking")
+        if isinstance(stage, dict):                   # the bus starts with the plain string "starting"
+            stage = stage.get("stage")
+        return stage in ("listening to command", "speaking", "thinking")
 
     conversation.start(busy=lambda: agent.busy or photo_coming(ctx) or talking())
     return ctx, llm, agent
