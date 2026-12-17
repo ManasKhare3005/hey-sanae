@@ -985,7 +985,9 @@ def start_screen_time(cfg, ctx, bus, announcements, game_mode=None):
             return False
 
     def notify(kind: str, minutes: int, text: str):
-        quiet = ctx.dnd is not None and ctx.dnd.quiet_until > time.time()
+        quiet = ctx.dnd is not None and (ctx.dnd.quiet_until > time.time() or ctx.dnd.night())
+        if quiet and kind != "gaming":
+            return                               # her night: no "get off the laptop" toast or line either
         if kind == "gaming":
             bus.publish("nudge", {"kind": kind, "minutes": minutes, "text": text})    # phone; the watch mirrors it
             if not quiet:
@@ -1521,7 +1523,7 @@ def run_voice(cfg, verbose: bool, tray: bool = False):
             t = agent.last_tags
             face = "".join(f"[{x}]" for x in ([t.emotion] if t is not None and t.emotion else []) + (t.gestures if t is not None else []))
             if reply:
-                announcements.put(("chat", f"{face} {reply}".strip()))
+                announcements.put(("chat", f"{face} {reply}".strip(), "asked"))   # you asked: said even at night
 
         threading.Thread(target=go, name="share-mind", daemon=True).start()
         return True
@@ -1812,6 +1814,9 @@ def run_voice(cfg, verbose: bool, tray: bool = False):
                     kind = item[0] if isinstance(item, tuple) else ""
                     chat = kind == "chat"                  # ("chat", line): she's starting a conversation
                     game = kind == "game"                  # ("game", line): a quick in-game reaction, nothing more
+                    if (chat or game) and len(item) < 3 and ctx.dnd is not None and ctx.dnd.night():
+                        log.info("her night: not saying %r", str(item[1])[:80])   # she started it; she's asleep
+                        continue
                     text = spoken_line(item[1]) if chat else item[1] if game else item
                     print(f"{'💬' if chat else '🎮' if game else '⏰'} {text}")
                     if not chat and not game:               # part of the chat too ("thanks", "wait, when?")

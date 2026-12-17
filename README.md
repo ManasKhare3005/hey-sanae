@@ -16,7 +16,7 @@ On a small second screen she lives in her own 3D room, even when you're not talk
 ![Kotlin](https://img.shields.io/badge/Kotlin-Compose-7F52FF?logo=kotlin&logoColor=white)
 ![React](https://img.shields.io/badge/React-TypeScript-3178C6?logo=react&logoColor=white)
 ![Ollama](https://img.shields.io/badge/LLM-Ollama-000000?logo=ollama&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-592%20passing-2EA44F)
+![Tests](https://img.shields.io/badge/tests-593%20passing-2EA44F)
 ![Platform](https://img.shields.io/badge/Windows%20%C2%B7%20Android%20%C2%B7%20Wear%20OS-555555)
 
 </div>
@@ -344,7 +344,7 @@ config.yaml       everything else
 ## Development
 
 ```powershell
-.\.venv\Scripts\python -m pytest -q              # 592 tests
+.\.venv\Scripts\python -m pytest -q              # 593 tests
 cd dashboard; npm run build                      # dashboard
 android\build.ps1 -NoInstall                     # phone and watch apps
 android\gradlew testDebugUnitTest                # Kotlin logic and screen snapshots

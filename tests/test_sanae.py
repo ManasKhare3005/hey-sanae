@@ -2967,6 +2967,24 @@ def test_dnd_quiet_hours():
     assert DoNotDisturb(asleep=lambda: True).reason() == "asleep"
 
 
+def test_her_night_is_quiet():
+    """persona.yaml's quiet hours = her sleep on her screen (23:30-07:00): she starts nothing then."""
+    import datetime as dt
+
+    import yaml
+
+    from sanae.dnd import DoNotDisturb
+
+    with open("persona.yaml", encoding="utf-8") as f:
+        hours = yaml.safe_load(f)["initiative"]["quiet_hours"]
+    assert hours == ["23:30", "07:00"]
+    d = DoNotDisturb(hours)
+    day = dt.datetime(2026, 12, 17)
+    assert d.night(day.replace(hour=23, minute=30)) and d.night(day.replace(hour=2)) and d.night(day.replace(hour=6, minute=59))
+    assert not d.night(day.replace(hour=7)) and not d.night(day.replace(hour=23, minute=29))
+    assert d.reason(day.replace(hour=1)) == "quiet hours"
+
+
 def test_initiative_moments(tmp_path):
     import datetime as dt
 

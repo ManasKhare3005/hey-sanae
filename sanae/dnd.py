@@ -121,6 +121,10 @@ class DoNotDisturb:
         t = now.time()
         return start <= t < end if start < end else (t >= start or t < end)
 
+    def night(self, now: dt.datetime | None = None) -> bool:
+        """Inside the quiet hours (her night): nothing she starts on her own is said."""
+        return self._in_quiet_hours(now or dt.datetime.now())
+
     def reason(self, now: dt.datetime | None = None) -> str | None:
         """Why she should stay quiet right now, or None."""
         if self.asleep():
